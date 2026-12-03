@@ -76,7 +76,7 @@ function AccountDetails({ name, kind, number, currentBalance, available, childre
   </section>
 }
 
-export function OperatingBalanceCard({ balance, note }: { balance: OperatingBalance; note?: string }) {
+export function OperatingBalanceCard({ balance, note, embedded = false }: { balance: OperatingBalance; note?: string; embedded?: boolean }) {
   const uncashed = balance.uncashedChecksTotal ?? 0
   const phantom = balance.phantom ?? 0
   const serviceStationUncashed = balance.serviceStationUncashedChecksTotal ?? 0
@@ -106,6 +106,31 @@ export function OperatingBalanceCard({ balance, note }: { balance: OperatingBala
     } finally {
       setSaving(false)
     }
+  }
+
+  const accountDetails = <>
+    <div className="flex items-center justify-end gap-4 px-4 py-2">
+      {embedded ? <Link href="/vendor-payments/uncashed-checks" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:underline">Check status</Link> : null}
+      <button type="button" onClick={openEditor} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:underline">Update balances</button>
+    </div>
+    <div className="grid divide-y divide-slate-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+      <AccountDetails name={SERVICE_STATION_ACCOUNT.name} kind={SERVICE_STATION_ACCOUNT.kind} number={SERVICE_STATION_ACCOUNT.number} currentBalance={balance.totalAutoCurrentBalance ?? 0} available={balance.totalAutoAvailable ?? 0}>
+        <UncashedPhantom uncashed={serviceStationUncashed} phantom={serviceStationPhantom} title="Phantom equals Service Station available minus uncashed vendor checks. Outstanding vendor checks are reserved on both accounts until the check clears." />
+      </AccountDetails>
+      <AccountDetails name={WESTLINE_ACCOUNT.name} kind={WESTLINE_ACCOUNT.kind} number={WESTLINE_ACCOUNT.number} currentBalance={balance.currentBalance} available={balance.availableFunds}>
+        <span><span className="font-semibold text-slate-700">Planned</span> <span className="tabular-nums">{money(balance.planned)}</span></span>
+        <span><span className="font-semibold text-slate-700">After</span> <span className={`tabular-nums font-semibold ${balance.balanceAfter >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{money(balance.balanceAfter)}</span></span>
+        <UncashedPhantom uncashed={uncashed} phantom={phantom} title="Phantom equals Westline available minus uncashed checks. Outstanding vendor checks are reserved on both accounts until the check clears. Cashbook checks are reserved on Westline only." />
+        {note ? <span className="text-slate-400">{note}</span> : null}
+      </AccountDetails>
+    </div>
+  </>
+
+  if (embedded) {
+    return <div className="max-h-[40vh] overflow-auto border-t border-slate-200" aria-label="Funding account details">
+      {accountDetails}
+      <QuickBalanceEntryModal open={editorOpen} saving={saving} form={form} onFormChange={setForm} planned={balance.planned} balanceAfter={balance.balanceAfter} note={note} onClose={() => setEditorOpen(false)} onSave={() => void saveBalance()} />
+    </div>
   }
 
   return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Funding accounts">

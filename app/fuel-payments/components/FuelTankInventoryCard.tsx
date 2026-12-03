@@ -35,7 +35,7 @@ type ExpectancyPayload = {
   }>
 }
 
-export function FuelTankInventoryCard() {
+export function FuelTankInventoryCard({ variant = 'bar', showUpdate = true }: { variant?: 'bar' | 'inline'; showUpdate?: boolean }) {
   const [data, setData] = useState<ExpectancyPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -61,45 +61,52 @@ export function FuelTankInventoryCard() {
 
   const rest = data?.horizons.find((h) => h.id === 'restOfToday')
   const todayLabel = data ? `${data.weekdayName} ${data.asOfDate}` : ''
+  const levels = loading ? (
+    <span className="text-gray-500">Loading tank levels…</span>
+  ) : error ? (
+    <span className="text-red-700">{error}</span>
+  ) : !data?.book ? (
+    <span className="text-amber-800">No opening reading yet.</span>
+  ) : (
+    <>
+      <GradeStatus
+        label="Unleaded"
+        onHand={data.book.onHand.unleaded}
+        enough={rest?.typical.unleaded.enough ?? false}
+        shortBy={rest?.typical.unleaded.shortBy ?? 0}
+        todayLabel={todayLabel}
+        known={Boolean(rest)}
+      />
+      {variant === 'inline' ? <span className="text-gray-300" aria-hidden>·</span> : <span className="hidden text-gray-300 sm:inline" aria-hidden>|</span>}
+      <GradeStatus
+        label="Diesel"
+        onHand={data.book.onHand.diesel}
+        enough={rest?.typical.diesel.enough ?? false}
+        shortBy={rest?.typical.diesel.shortBy ?? 0}
+        todayLabel={todayLabel}
+        known={Boolean(rest)}
+      />
+    </>
+  )
+  const update = (
+    <Link
+      href="/insights/fuel-expectancy"
+      onClick={(event) => event.stopPropagation()}
+      className={`${variant === 'inline' ? '' : 'ml-auto '}text-sm font-medium text-emerald-800 hover:text-emerald-950`}
+    >
+      Update
+    </Link>
+  )
+
+  if (variant === 'inline') {
+    return <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">{levels}{showUpdate ? update : null}</span>
+  }
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
       <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Tanks</span>
-      {loading ? (
-        <span className="text-gray-500">Loading tank levels…</span>
-      ) : error ? (
-        <span className="text-red-700">{error}</span>
-      ) : !data?.book ? (
-        <span className="text-amber-800">No opening reading yet.</span>
-      ) : (
-        <>
-          <GradeStatus
-            label="Unleaded"
-            onHand={data.book.onHand.unleaded}
-            enough={rest?.typical.unleaded.enough ?? false}
-            shortBy={rest?.typical.unleaded.shortBy ?? 0}
-            todayLabel={todayLabel}
-            known={Boolean(rest)}
-          />
-          <span className="hidden text-gray-300 sm:inline" aria-hidden>
-            |
-          </span>
-          <GradeStatus
-            label="Diesel"
-            onHand={data.book.onHand.diesel}
-            enough={rest?.typical.diesel.enough ?? false}
-            shortBy={rest?.typical.diesel.shortBy ?? 0}
-            todayLabel={todayLabel}
-            known={Boolean(rest)}
-          />
-        </>
-      )}
-      <Link
-        href="/insights/fuel-expectancy"
-        className="ml-auto text-sm font-medium text-emerald-800 hover:text-emerald-950"
-      >
-        Update
-      </Link>
+      {levels}
+      {showUpdate ? update : null}
     </div>
   )
 }
