@@ -10,6 +10,14 @@ export function formatAmount(amount: number): string {
   return roundMoney(amount).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
+// Accepts a plain number or an amount typed with a dollar sign and thousands separators.
+export function parseAmountInput(raw: string): number {
+  const cleaned = raw.trim().replace(/[$,\s]/g, '')
+  if (!cleaned || cleaned === '.' || cleaned === '-' || cleaned === '-.') return Number.NaN
+  const amount = Number(cleaned)
+  return Number.isFinite(amount) ? amount : Number.NaN
+}
+
 // Helper to pad invoice number to 8 characters
 export function padInvoiceNumber(invoiceNumber: string): string {
   return invoiceNumber.padEnd(8, ' ')

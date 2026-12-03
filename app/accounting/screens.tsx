@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { createElement, useEffect, useState } from 'react'
-import { formatAmount } from '@/lib/fuelPayments'
+import { formatAmount, parseAmountInput } from '@/lib/fuelPayments'
 import { formatAccountingDate } from '@/lib/accounting-date-format'
 import { isOverheadCashbookCategory } from '@/lib/overhead-categories'
 import { canAccessPayroll, isAccountantRole, isFullAccessRole } from '@/lib/roles'
@@ -719,9 +719,9 @@ export function BillsScreen() {
   }
 
   async function enterBill() {
-    const amount = Number(billAmount)
+    const amount = parseAmountInput(billAmount)
     if (!billNumber.trim() || !Number.isFinite(amount) || amount <= 0 || !billDate) {
-      setError('Number, date, and amount are required.')
+      setError('Number, date, and an amount greater than zero are required. Amounts can include a $ and commas.')
       return
     }
     if (billKind === 'overhead' && overheadOther && !overheadPayee.trim()) {
