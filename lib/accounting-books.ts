@@ -50,6 +50,25 @@ function ymdInRange(ymd: string, start: string, end: string): boolean {
   return ymd >= start && ymd <= end
 }
 
+function endOfYmd(ymd: string): Date {
+  return new Date(`${ymd}T23:59:59.999Z`)
+}
+
+/**
+ * Closed months list only bills dated through month-end.
+ * The open month also lists bills dated after today, so a pending invoice
+ * already on file (for example next week's LPG) is not hidden from payment.
+ * Payable balances still use invoiceOnOrBeforeAsOf.
+ */
+export function openBillInvoiceDateFilter(monthEnd: string, today: string): { lte: Date } | undefined {
+  if (monthEnd < today) return { lte: endOfYmd(monthEnd) }
+  return undefined
+}
+
+export function invoiceOnOrBeforeAsOf(invoiceDate: Date, asOf: string): boolean {
+  return invoiceDate.getTime() <= endOfYmd(asOf).getTime()
+}
+
 function sourceOf(entry: {
   shiftId: string | null
   depositLineIndex: number | null
@@ -75,6 +94,8 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
   // cannot report balances later than today.
   const today = businessTodayYmd()
   const asOf = end < today ? end : today
+  const asOfEnd = endOfYmd(asOf)
+  const listDateFilter = openBillInvoiceDateFilter(end, today)
   const rangeStart = new Date(`${start}T00:00:00.000Z`)
   const rangeEnd = new Date(`${end}T23:59:59.999Z`)
 
@@ -114,7 +135,7 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
       where: {
         status: 'pending',
         ...(includeHeldInvoices ? {} : { submittedToAccounting: true }),
-        invoiceDate: { lte: new Date(`${asOf}T23:59:59.999Z`) }
+        ...(listDateFilter ? { invoiceDate: listDateFilter } : {})
       },
       orderBy: { invoiceDate: 'asc' }
     }),
@@ -122,7 +143,7 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
       where: {
         status: 'simulated',
         ...(includeHeldInvoices ? {} : { submittedToAccounting: true }),
-        invoiceDate: { lte: new Date(`${asOf}T23:59:59.999Z`) }
+        ...(listDateFilter ? { invoiceDate: listDateFilter } : {})
       },
       orderBy: { invoiceDate: 'asc' }
     }),
@@ -130,7 +151,7 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
       where: {
         status: 'pending',
         ...(includeHeldInvoices ? {} : { submittedToAccounting: true }),
-        invoiceDate: { lte: new Date(`${asOf}T23:59:59.999Z`) }
+        ...(listDateFilter ? { invoiceDate: listDateFilter } : {})
       },
       include: { vendor: true, category: true },
       orderBy: { invoiceDate: 'asc' }
@@ -154,7 +175,7 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
           where: {
             status: 'pending',
             ...(includeHeldInvoices ? {} : { submittedToAccounting: true }),
-            invoiceDate: { lte: new Date(`${asOf}T23:59:59.999Z`) }
+            invoiceDate: { lte: asOfEnd }
           }
         },
         batches: { orderBy: { paymentDate: 'desc' }, take: 1 }
@@ -356,7 +377,10 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
       }))
   ].sort((a, b) => a.date.localeCompare(b.date))
 
-  const fuelOpenTotal = roundMoney(fuelOpen.reduce((sum, invoice) => sum + invoice.amount, 0))
+  const fuelOpenForBalance = fuelOpen.filter((invoice) => invoiceOnOrBeforeAsOf(invoice.invoiceDate, asOf))
+  const fuelSimulatedForBalance = fuelSimulated.filter((invoice) => invoiceOnOrBeforeAsOf(invoice.invoiceDate, asOf))
+  const vendorOpenForBalance = vendorOpen.filter((invoice) => invoiceOnOrBeforeAsOf(invoice.invoiceDate, asOf))
+  const fuelOpenTotal = roundMoney(fuelOpenForBalance.reduce((sum, invoice) => sum + invoice.amount, 0))
   const lastFuel = await prisma.paymentBatch.findFirst({
     where: { paymentDate: { lte: new Date(`${asOf}T23:59:59.999Z`) } },
     orderBy: { paymentDate: 'desc' }
@@ -423,8 +447,10 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
     serviceStationOnFile: roundMoney(balance?.totalAutoCurrentBalance ?? 0),
     accountsReceivable,
     accountsPayableFuel: fuelOpenTotal,
-    accountsPayableFuelForecast: roundMoney(fuelSimulated.reduce((sum, invoice) => sum + invoice.amount, 0)),
-    accountsPayableVendors: roundMoney(vendorOpen.reduce((sum, invoice) => sum + invoice.amount + (invoice.vat ?? 0), 0)),
+    accountsPayableFuelForecast: roundMoney(fuelSimulatedForBalance.reduce((sum, invoice) => sum + invoice.amount, 0)),
+    accountsPayableVendors: roundMoney(
+      vendorOpenForBalance.reduce((sum, invoice) => sum + invoice.amount + (invoice.vat ?? 0), 0)
+    ),
     payrollPayable: roundMoney(
       payableRuns.reduce(
         (sum, run) => sum + run.lines.reduce((lineSum, line) => lineSum + (line.netPay || 0), 0),
