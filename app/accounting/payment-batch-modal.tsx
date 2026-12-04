@@ -1,12 +1,21 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import html2canvas from 'html2canvas'
 import type { PaidBill } from '@/lib/accounting-types'
 import { formatAccountingDate } from '@/lib/accounting-date-format'
 import { formatAmount } from '@/lib/fuelPayments'
 
 const money = formatAmount
+
+async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  if (blob) return blob
+  const dataUrl = canvas.toDataURL('image/png')
+  if (!dataUrl.startsWith('data:image/png')) throw new Error('Could not create the image.')
+  return await (await fetch(dataUrl)).blob()
+}
 
 type BatchLine = { number: string; date: string; type?: string; amount: number }
 type BatchDetail = {
@@ -82,16 +91,37 @@ export function PaymentBatchModal({ batch, onClose }: { batch: PaidBill | null; 
   if (!batch) return null
 
   async function imageFile(kind: 'simple' | 'detailed' | 'share') {
-    const target = kind === 'simple' ? simpleRef.current : summaryRef.current
-    if (!target || !detail) throw new Error('The payment is still loading.')
-    const canvas = await html2canvas(target, {
-      backgroundColor: '#ffffff', scale: 2, logging: false,
-      // Share sends the detailed layout without the bank balance footer.
-      ignoreElements: (el) => kind === 'share' && el.getAttribute('data-hide-in-share') === 'true'
-    })
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) throw new Error('Could not create the image.')
-    return new File([blob], `payment-${detail.ref}${kind === 'simple' ? '-simple' : ''}.png`, { type: 'image/png' })
+    const live = kind === 'simple' ? simpleRef.current : summaryRef.current
+    if (!live || !detail) throw new Error('The payment is still loading.')
+    // Copy onto the document body at a real size. Capturing the card in place fails:
+    // the simple layout used to sit at left:-10000, which is also where html2canvas
+    // parks its frame, and the payment page clips that area down to an empty canvas.
+    const node = live.cloneNode(true) as HTMLElement
+    if (kind === 'share') node.querySelectorAll('[data-hide-in-share="true"]').forEach((el) => el.remove())
+    const measured = Math.ceil(live.offsetWidth)
+    const lockedWidth = measured >= 2 ? measured : kind === 'simple' ? 520 : 720
+    node.style.boxSizing = 'border-box'
+    node.style.width = `${lockedWidth}px`
+    node.style.maxWidth = `${lockedWidth}px`
+    const host = document.createElement('div')
+    host.setAttribute('aria-hidden', 'true')
+    host.style.cssText = `position:fixed;left:0;top:0;z-index:-1;pointer-events:none;background:#ffffff;width:${lockedWidth}px`
+    host.appendChild(node)
+    document.body.appendChild(host)
+    try {
+      const width = Math.ceil(Math.max(node.scrollWidth, node.offsetWidth, lockedWidth))
+      const height = Math.ceil(Math.max(node.scrollHeight, node.offsetHeight))
+      if (width < 2 || height < 2) throw new Error('Could not create the image.')
+      const canvas = await html2canvas(node, {
+        backgroundColor: '#ffffff', scale: 2, logging: false,
+        width, height, windowWidth: width, windowHeight: height
+      })
+      if (canvas.width < 2 || canvas.height < 2) throw new Error('Could not create the image.')
+      const blob = await canvasToPngBlob(canvas)
+      return new File([blob], `payment-${detail.ref}${kind === 'simple' ? '-simple' : ''}.png`, { type: 'image/png' })
+    } finally {
+      host.remove()
+    }
   }
 
   async function copyImage(kind: 'simple' | 'detailed') {
@@ -169,8 +199,8 @@ export function PaymentBatchModal({ batch, onClose }: { batch: PaidBill | null; 
             )}
           </div>
         </div>
-        {detail && (
-          <div aria-hidden="true" style={{ position: 'fixed', left: -10000, top: 0, pointerEvents: 'none' }} className="print:hidden">
+        {detail && createPortal(
+          <div aria-hidden="true" style={{ position: 'fixed', left: 0, top: 0, zIndex: -1, opacity: 0, pointerEvents: 'none', width: 520 }} className="print:hidden">
             <div ref={simpleRef} style={{ width: 520, padding: '32px 40px', background: '#ffffff', color: '#111827', fontFamily: 'Consolas, "Courier New", monospace', fontSize: 15, lineHeight: 1.5 }}>
               <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>{detail.payee} Payment - {displayDate(detail.date)}</div>
               {detail.lines.map((line, index) => (
@@ -197,7 +227,8 @@ export function PaymentBatchModal({ batch, onClose }: { batch: PaidBill | null; 
                 </div>
               )}
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
       <style jsx global>{`@media print { body * { visibility: hidden !important; } .batch-print-area, .batch-print-area * { visibility: visible !important; } .batch-print-area { position: absolute; inset: 0; width: 100%; padding: 24px !important; } }`}</style>
