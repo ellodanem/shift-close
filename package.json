@@ -51,6 +51,7 @@
     "test:harvest-vendor-invoices": "tsx --test scripts/test-harvest-vendor-invoices.ts",
     "test:day-reconcile": "tsx --test scripts/test-day-reconcile.ts scripts/test-parse-cstore-daily-report.ts scripts/test-day-range-report.ts scripts/test-cstore-save-eligibility.ts scripts/test-mini-report.ts",
     "test:tank-check": "tsx --test scripts/test-tank-check.ts",
+    "test:fuel-ledger": "tsx --test scripts/test-fuel-ledger.ts",
     "test:over-short-report": "tsx --test scripts/test-over-short-report.ts"
   },
   "dependencies": {

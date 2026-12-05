@@ -10,12 +10,65 @@ import {
   type FuelSaleRow
 } from '@/lib/fuel-inventory'
 import { prisma } from '@/lib/prisma'
+import { loadCstoreSnapshots } from '@/lib/cstore-day-report'
+import type { CstoreSnapshot } from '@/lib/day-reconcile'
+import {
+  LEDGER_FROM,
+  buildLedger,
+  latestLedgerBaseline,
+  ledgerAttention,
+  type LedgerAttention,
+  type LedgerDay,
+  type LedgerDayInput
+} from '@/lib/fuel-ledger'
+import { endOfDayReadingFor } from '@/lib/tank-check'
 import { loadCstoreTankCheck, type CstoreTankCheckPayload } from '@/lib/tank-check-data'
 
 const HISTORY_DAYS = 180
+/** The ledger never reaches back further than this, so the page stays quick as the months add up. */
+const LEDGER_MAX_DAYS = 120
+
+export type FuelBaseline = {
+  /** Where the tank level the forecast starts from came from. */
+  source: 'cstore' | 'saved' | null
+  /** The morning it opens. */
+  date: string | null
+  /** For a Cstore baseline, the day whose end-of-day stick it is. */
+  fromDate: string | null
+}
+
+function ledgerInputFor(
+  date: string,
+  snap: CstoreSnapshot,
+  saved: { unleaded: number; diesel: number } | null
+): LedgerDayInput {
+  const tank = snap.tank
+  return {
+    date,
+    unleaded: {
+      cstoreOpening: tank?.regular?.opening ?? null,
+      delivered: tank?.regular?.purchase ?? null,
+      sold: snap.regularLitres,
+      stick: tank?.regular?.stick ?? null,
+      savedReading: saved?.unleaded ?? null
+    },
+    diesel: {
+      cstoreOpening: tank?.diesel?.opening ?? null,
+      delivered: tank?.diesel?.purchase ?? null,
+      sold: snap.dieselLitres,
+      stick: tank?.diesel?.stick ?? null,
+      savedReading: saved?.diesel ?? null
+    }
+  }
+}
 
 export type FuelExpectancyPayload = FuelExpectancyComputed & {
   canManage: boolean
+  /** One line per day, oldest first: Opening, Delivered, Sold, Should be, Reading, Difference. */
+  ledger: LedgerDay[]
+  /** Days in the last week that need a person (a delivery not logged, a reading not entered). */
+  attention: LedgerAttention[]
+  baseline: FuelBaseline
   /** Cstore's stick against the readings saved here, plus a stick waiting to be saved as an opening. */
   cstoreCheck: CstoreTankCheckPayload
   recentReadings: Array<{
@@ -103,8 +156,49 @@ export async function loadFuelExpectancy(options: {
     diesel: row.diesel || 0
   }))
 
+  // The daily ledger comes from Cstore's daily reports (stick, deliveries logged there, litres sold).
+  const ledgerStart = [LEDGER_FROM, addCalendarDaysYmd(asOfYmd, -LEDGER_MAX_DAYS)].reduce((a, b) => (a > b ? a : b))
+  const ledgerDates: string[] = []
+  for (let d = ledgerStart; d < asOfYmd; d = addCalendarDaysYmd(d, 1)) ledgerDates.push(d)
+  const snapshots = await loadCstoreSnapshots(ledgerDates)
+  const savedOpenings = openings.map((o) => ({
+    date: o.date,
+    createdAt: o.createdAt,
+    unleadedLitres: o.unleadedLitres,
+    dieselLitres: o.dieselLitres
+  }))
+  const ledger = buildLedger(
+    ledgerDates
+      .filter((d) => snapshots.has(d))
+      .map((d) => ledgerInputFor(d, snapshots.get(d) as CstoreSnapshot, endOfDayReadingFor(d, savedOpenings)))
+  )
+
+  // Start the forecast from the newest end-of-day reading, not from an older opening plus invoices. A reading
+  // saved here that is as new or newer wins.
+  const latestSavedOpening = openings.reduce<string | null>((max, o) => (max == null || o.date > max ? o.date : max), null)
+  const autoBaseline = latestLedgerBaseline(ledger, latestSavedOpening, asOfYmd)
+  const bookOpenings: FuelOpeningRow[] = autoBaseline
+    ? [
+        ...openings,
+        {
+          id: `cstore-auto-${autoBaseline.fromDate}`,
+          date: autoBaseline.date,
+          createdAt: `${autoBaseline.date}T00:00:00.000Z`,
+          unleadedLitres: autoBaseline.unleaded,
+          dieselLitres: autoBaseline.diesel,
+          notes: `Cstore stick for ${autoBaseline.fromDate}`,
+          createdBy: 'cstore'
+        }
+      ]
+    : openings
+  const baseline: FuelBaseline = autoBaseline
+    ? { source: 'cstore', date: autoBaseline.date, fromDate: autoBaseline.fromDate }
+    : latestSavedOpening
+      ? { source: 'saved', date: latestSavedOpening, fromDate: null }
+      : { source: null, date: null, fromDate: null }
+
   const computed = computeFuelExpectancy(
-    { openings, dips, deliveries, sales: saleRows },
+    { openings: bookOpenings, dips, deliveries, sales: saleRows },
     asOfYmd
   )
 
@@ -149,6 +243,9 @@ export async function loadFuelExpectancy(options: {
   return {
     ...computed,
     canManage: options.canManage,
+    ledger,
+    attention: ledgerAttention(ledger, addCalendarDaysYmd(asOfYmd, -1), 7),
+    baseline,
     cstoreCheck,
     recentReadings
   }
