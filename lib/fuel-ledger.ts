@@ -74,6 +74,8 @@ export type LedgerGradeRow = {
   seen: number | null
   /** Plain-English line for days that are not simply fine. Empty for days that match. */
   message: string
+  /** Today: the day is still open, so there is no reading to compare with yet. Built by the page, not by buildLedger. */
+  inProgress?: boolean
 }
 
 export type LedgerDay = {
@@ -209,6 +211,8 @@ export function buildLedger(days: LedgerDayInput[]): LedgerDay[] {
 
 export type LedgerSummary = {
   days: number
+  /** Days that are over and can be compared with a reading (today is left out). */
+  settledDays: number
   started: number | null
   delivered: number
   sold: number
@@ -232,6 +236,7 @@ export function summarizeLedger(rows: LedgerDay[], grade: LedgerGrade, from: str
   const last = g[g.length - 1]
   return {
     days: slice.length,
+    settledDays: g.filter((r) => !r.inProgress).length,
     started: g[0].open,
     delivered: g.reduce((s, r) => s + r.delivered, 0),
     sold,
@@ -242,6 +247,32 @@ export function summarizeLedger(rows: LedgerDay[], grade: LedgerGrade, from: str
     checkDays: g.filter((r) => r.status === 'check').length,
     missingDays: g.filter((r) => r.status === 'missing').length
   }
+}
+
+export type TodayGradeFigures = { opening: number; delivered: number; sold: number; running: number }
+
+/**
+ * Today's line: this morning's opening, what has come in and gone out so far, and where the tank should be now.
+ * There is no reading to compare with until tomorrow morning, so it is marked in progress.
+ */
+export function todayLedgerDay(
+  date: string,
+  figures: Record<LedgerGrade, TodayGradeFigures>
+): LedgerDay {
+  const row = (f: TodayGradeFigures): LedgerGradeRow => ({
+    open: f.opening,
+    openCarried: false,
+    delivered: f.delivered,
+    sold: f.sold,
+    book: f.running,
+    reading: null,
+    variance: null,
+    status: 'ok',
+    seen: null,
+    message: '',
+    inProgress: true
+  })
+  return { date, unleaded: row(figures.unleaded), diesel: row(figures.diesel) }
 }
 
 /** The worst status across both grades for a day. */

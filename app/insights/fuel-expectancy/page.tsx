@@ -21,6 +21,7 @@ import {
   LEDGER_STATUS_LABEL,
   monthDayLabel,
   summarizeLedger,
+  todayLedgerDay,
   weekEndYmd,
   weekStartYmd,
   type LedgerAttention,
@@ -70,6 +71,30 @@ export default function FuelExpectancyPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [ledgerFocus, setLedgerFocus] = useState<{ date: string; nonce: number } | null>(null)
+
+  // The ledger lists finished days. Today's line (this morning's opening, so far, running now) is added to it.
+  const ledgerRows = useMemo<LedgerDay[]>(() => {
+    if (!data) return []
+    if (!data.book) return data.ledger
+    const { opening, delivered, sold, onHand } = data.book
+    return [
+      ...data.ledger.filter((r) => r.date < data.asOfDate),
+      todayLedgerDay(data.asOfDate, {
+        unleaded: {
+          opening: opening.unleadedLitres,
+          delivered: delivered.unleaded,
+          sold: sold.unleaded,
+          running: onHand.unleaded
+        },
+        diesel: {
+          opening: opening.dieselLitres,
+          delivered: delivered.diesel,
+          sold: sold.diesel,
+          running: onHand.diesel
+        }
+      })
+    ]
+  }, [data])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -193,7 +218,7 @@ export default function FuelExpectancyPage() {
           </div>
         ) : null}
 
-        {data ? <DailyLedgerSection ledger={data.ledger} focus={ledgerFocus} /> : null}
+        {data ? <DailyLedgerSection ledger={ledgerRows} focus={ledgerFocus} /> : null}
 
         {data?.canManage ? (
           <TankInventorySection data={data} onSaved={() => void load()} />
@@ -543,8 +568,10 @@ function DailyLedgerSection({
 
       {summary ? (
         <p className="px-4 pt-3 text-sm text-gray-700 sm:px-5">
-          {summary.checkDays === 0 && summary.missingDays === 0
-            ? `All ${summary.days} ${summary.days === 1 ? 'day matches' : 'days match'} the tank.`
+          {summary.settledDays === 0
+            ? "Today is still open. Its reading is taken tomorrow morning."
+            : summary.checkDays === 0 && summary.missingDays === 0
+            ? `All ${summary.settledDays} ${summary.settledDays === 1 ? 'day matches' : 'days match'} the tank.`
             : [
                 summary.checkDays > 0
                   ? `${summary.checkDays} ${summary.checkDays === 1 ? 'day' : 'days'} to check`
@@ -603,7 +630,10 @@ function LedgerTable({
             return (
               <Fragment key={day.date}>
                 <tr className="border-t border-gray-100">
-                  <td className="whitespace-nowrap px-4 py-2.5 font-medium text-gray-900">{dayLabel(day.date)}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-medium text-gray-900">
+                    {dayLabel(day.date)}
+                    {r.inProgress ? <span className="ml-1.5 text-xs font-normal text-gray-500">today</span> : null}
+                  </td>
                   <td className="px-4 py-2.5 text-right font-mono text-gray-700">
                     {litresOrDash(r.open)}
                     {r.openCarried ? <span className="ml-1 text-xs text-gray-400">(est.)</span> : null}
@@ -659,6 +689,14 @@ function LedgerTable({
 }
 
 function DifferenceCell({ row }: { row: LedgerGradeRow }) {
+  if (row.inProgress) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-0.5 text-xs text-sky-800">
+        <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-sky-500" />
+        Today, in progress
+      </span>
+    )
+  }
   if (row.status !== 'ok') return <StatusChip status={row.status} />
   const v = row.variance ?? 0
   if (Math.abs(v) < 0.5) return <span className="font-mono text-emerald-800">Same</span>

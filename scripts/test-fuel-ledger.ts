@@ -9,6 +9,7 @@ import {
   monthDayLabel,
   readingFor,
   summarizeLedger,
+  todayLedgerDay,
   weekEndYmd,
   weekStartYmd,
   type LedgerDayInput
@@ -207,6 +208,31 @@ describe('fuel ledger rules', () => {
     assert.equal(exact.status, 'ok')
     const over = buildLedger([day('2026-12-01', { ...base, stick: 4101 })])[0].unleaded
     assert.equal(over.status, 'check')
+  })
+})
+
+describe('today line', () => {
+  const today = todayLedgerDay('2026-12-07', {
+    unleaded: { opening: 10221, delivered: 0, sold: 0, running: 10221 },
+    diesel: { opening: 7573, delivered: 0, sold: 0, running: 7573 }
+  })
+
+  it('shows this morning\'s opening and is not compared with a reading', () => {
+    assert.equal(today.unleaded.open, 10221)
+    assert.equal(today.diesel.book, 7573)
+    assert.equal(today.unleaded.reading, null)
+    assert.equal(today.unleaded.inProgress, true)
+    assert.equal(dayStatus(today), 'ok')
+  })
+
+  it('counts in totals but not as a settled day', () => {
+    const rows = [...buildLedger(realInputs()), today]
+    const s = summarizeLedger(rows, 'unleaded', '2026-12-03', '2026-12-07')
+    assert.ok(s)
+    assert.equal(s.days, 3)
+    assert.equal(s.settledDays, 2)
+    assert.equal(s.checkDays, 1)
+    assert.equal(s.missingDays, 0)
   })
 })
 
