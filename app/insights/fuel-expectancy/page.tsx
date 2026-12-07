@@ -92,7 +92,9 @@ export default function FuelExpectancyPage() {
           sold: sold.diesel,
           running: onHand.diesel
         }
-      })
+      },
+      opening.date
+    )
     ]
   }, [data])
 
@@ -355,7 +357,7 @@ function DailyLedgerSection({
   const first = dates[0] ?? ''
   const last = dates[dates.length - 1] ?? ''
 
-  const [view, setView] = useState<LedgerView>('week')
+  const [view, setView] = useState<LedgerView>('day')
   const [grade, setGrade] = useState<LedgerGrade>('unleaded')
   const [day, setDay] = useState<string>(last)
   const [from, setFrom] = useState<string>(last ? clampYmd(addCalendarDaysYmd(last, -6), first, last) : '')
@@ -637,6 +639,9 @@ function LedgerTable({
                   <td className="px-4 py-2.5 text-right font-mono text-gray-700">
                     {litresOrDash(r.open)}
                     {r.openCarried ? <span className="ml-1 text-xs text-gray-400">(est.)</span> : null}
+                    {r.openFrom ? (
+                      <span className="ml-1 text-xs text-gray-400">(from {monthDayLabel(r.openFrom)})</span>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono text-gray-900">
                     {r.delivered > 0 ? formatLitres(r.delivered) : <span className="text-gray-400">—</span>}

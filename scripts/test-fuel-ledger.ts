@@ -225,6 +225,20 @@ describe('today line', () => {
     assert.equal(dayStatus(today), 'ok')
   })
 
+  it('says where the opening is from when this morning\'s reading is missing', () => {
+    assert.equal(today.unleaded.openFrom, undefined)
+    const older = todayLedgerDay(
+      '2026-12-07',
+      {
+        unleaded: { opening: 9000, delivered: 0, sold: 0, running: 9000 },
+        diesel: { opening: 6000, delivered: 0, sold: 0, running: 6000 }
+      },
+      '2026-12-05'
+    )
+    assert.equal(older.unleaded.openFrom, '2026-12-05')
+    assert.equal(older.diesel.openFrom, '2026-12-05')
+  })
+
   it('counts in totals but not as a settled day', () => {
     const rows = [...buildLedger(realInputs()), today]
     const s = summarizeLedger(rows, 'unleaded', '2026-12-03', '2026-12-07')

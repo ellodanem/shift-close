@@ -76,6 +76,8 @@ export type LedgerGradeRow = {
   message: string
   /** Today: the day is still open, so there is no reading to compare with yet. Built by the page, not by buildLedger. */
   inProgress?: boolean
+  /** Today only: the morning the opening reading is from, when it is older than today (this morning's was not entered). */
+  openFrom?: string
 }
 
 export type LedgerDay = {
@@ -257,7 +259,8 @@ export type TodayGradeFigures = { opening: number; delivered: number; sold: numb
  */
 export function todayLedgerDay(
   date: string,
-  figures: Record<LedgerGrade, TodayGradeFigures>
+  figures: Record<LedgerGrade, TodayGradeFigures>,
+  openingDate: string = date
 ): LedgerDay {
   const row = (f: TodayGradeFigures): LedgerGradeRow => ({
     open: f.opening,
@@ -270,7 +273,8 @@ export function todayLedgerDay(
     status: 'ok',
     seen: null,
     message: '',
-    inProgress: true
+    inProgress: true,
+    ...(openingDate < date ? { openFrom: openingDate } : {})
   })
   return { date, unleaded: row(figures.unleaded), diesel: row(figures.diesel) }
 }
