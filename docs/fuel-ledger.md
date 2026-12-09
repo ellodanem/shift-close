@@ -31,4 +31,4 @@ The code before this change is the git tag `pre-fuel-ledger` (commit `ee80302`).
 
 - Recording a delivery inside Shift Close (it is entered in Cstore for now: Gas > Delivery > Add Delivery).
 - A mid-morning harvest slot so the morning reading is picked up sooner (dashboard setting: `slotHours`).
-- Reports → Wet stock is the Rubis month-end workbook. It fills from Cstore, keeps corrections on the month, and emails both files when someone presses Send.
+- Reports → Wet stock is the Rubis month-end workbook. It fills from Cstore, keeps corrections on the month, and emails both files when someone presses Send, including a month that is still open or missing a stick. A blank stick is left blank. Rubis counts that as zero. A product over 0.50% still needs the Recap comment.

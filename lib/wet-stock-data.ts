@@ -8,6 +8,7 @@ import {
   pad2,
   visibleDayCount,
   wetStockSendBlock,
+  wetStockSendNote,
   ymd,
   type WetCellEdits,
   type WetField,
@@ -147,6 +148,14 @@ export async function loadWetStockMonth(year: number, month: number, today = bus
     gasoline,
     diesel,
     sendBlock: wetStockSendBlock({
+      monthLabel: label,
+      dayCount,
+      daysInFullMonth: dim,
+      gasoline: gasoline.summary,
+      diesel: diesel.summary,
+      comment
+    }),
+    sendNote: wetStockSendNote({
       monthLabel: label,
       dayCount,
       daysInFullMonth: dim,

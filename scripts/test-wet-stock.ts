@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import JSZip from 'jszip'
-import { buildWetMonth, positiveReading, wetStockSendBlock, type WetSourceDay } from '../lib/wet-stock'
+import { buildWetMonth, positiveReading, wetStockSendBlock, wetStockSendNote, type WetSourceDay } from '../lib/wet-stock'
 import { buildWetStockWorkbook, fillWetStockMonthSheet, setWetStockCell } from '../lib/wet-stock-workbook'
 
 function source(partial: Partial<WetSourceDay> & { date: string }): WetSourceDay {
@@ -85,30 +85,28 @@ describe('wet stock month', () => {
     assert.equal(ready, null)
   })
 
-  it('does not send a month that is still open or missing a stick', () => {
+  it('sends a month that is still open or missing a stick', () => {
     const ok = { sales: 1, delivered: 0, variance: 0, pct: 0, pass: true, missingDays: [], noReportDays: [], missingOpening: false }
-    assert.match(
-      wetStockSendBlock({
-        monthLabel: 'December 2026',
-        dayCount: 9,
-        daysInFullMonth: 31,
-        gasoline: ok,
-        diesel: ok,
-        comment: ''
-      }) ?? '',
-      /still open/
-    )
-    assert.match(
-      wetStockSendBlock({
-        monthLabel: 'November 2026',
-        dayCount: 30,
-        daysInFullMonth: 30,
-        gasoline: { ...ok, missingDays: [16, 30] },
-        diesel: { ...ok, missingDays: [16] },
-        comment: ''
-      }) ?? '',
-      /Gasoline needs a stick on 16, 30/
-    )
+    const openMonth = {
+      monthLabel: 'December 2026',
+      dayCount: 9,
+      daysInFullMonth: 31,
+      gasoline: ok,
+      diesel: ok,
+      comment: ''
+    }
+    assert.equal(wetStockSendBlock(openMonth), null)
+    assert.match(wetStockSendNote(openMonth) ?? '', /still open/)
+    const missing = {
+      monthLabel: 'November 2026',
+      dayCount: 30,
+      daysInFullMonth: 30,
+      gasoline: { ...ok, missingDays: [16, 30] },
+      diesel: { ...ok, missingDays: [16] },
+      comment: ''
+    }
+    assert.equal(wetStockSendBlock(missing), null)
+    assert.match(wetStockSendNote(missing) ?? '', /gasoline 16, 30/)
   })
 })
 

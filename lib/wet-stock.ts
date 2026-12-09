@@ -6,8 +6,8 @@
  * The running percent is cumulative variance ÷ cumulative sales. Rubis accepts 0.50%.
  *
  * A stick of 0 was not entered. It stays blank. The next day opens from the book, so a missed
- * reading does not reset the tank to zero. The workbook leaves that cell blank too. Send waits
- * until every day has a real stick, because Rubis's own formula treats a blank as zero.
+ * reading does not reset the tank to zero. The workbook leaves that cell blank too. Rubis's own
+ * formula treats a blank as zero. Send is still allowed; the page says which days are blank.
  */
 
 export const WET_STOCK_THRESHOLD = 0.005
@@ -147,6 +147,8 @@ export type WetStockView = {
   gasoline: WetProductMonth
   diesel: WetProductMonth
   sendBlock: string | null
+  /** Missing days or sticks. Shown on the page. It does not stop Send. */
+  sendNote: string | null
 }
 
 export function formatLitres(n: number, digits = 0): string {
@@ -261,38 +263,44 @@ export function buildWetMonth(options: {
   return { product: options.product, days, summary }
 }
 
-export function wetStockSendBlock(options: {
+type WetStockSendInput = {
   monthLabel: string
   dayCount: number
   daysInFullMonth: number
   gasoline: WetSummary
   diesel: WetSummary
   comment: string
-}): string | null {
-  if (options.dayCount < options.daysInFullMonth) {
-    return `${options.monthLabel} is still open. Send it once every day has a Cstore report.`
-  }
-  const gaps: string[] = []
-  if (options.gasoline.noReportDays.length || options.diesel.noReportDays.length) {
-    return `${options.monthLabel} is missing a Cstore report on at least one day.`
-  }
-  if (options.gasoline.missingOpening || options.diesel.missingOpening) {
-    return `${options.monthLabel} needs the opening stick on day 1.`
-  }
-  if (options.gasoline.missingDays.length) {
-    gaps.push(`Gasoline needs a stick on ${options.gasoline.missingDays.map((d) => String(d)).join(', ')}`)
-  }
-  if (options.diesel.missingDays.length) {
-    gaps.push(`Diesel needs a stick on ${options.diesel.missingDays.map((d) => String(d)).join(', ')}`)
-  }
-  if (gaps.length) return `${gaps.join('. ')}.`
+}
+
+/** The only thing that stops Send: Rubis requires a comment when a product is over 0.50%. */
+export function wetStockSendBlock(options: WetStockSendInput): string | null {
   const over: string[] = []
-  if (!options.gasoline.pass) over.push('Gasoline')
-  if (!options.diesel.pass) over.push('Diesel')
+  if (options.gasoline.pct != null && !options.gasoline.pass) over.push('Gasoline')
+  if (options.diesel.pct != null && !options.diesel.pass) over.push('Diesel')
   if (over.length && !options.comment.trim()) {
     return `${over.join(' and ')} ${over.length === 1 ? 'is' : 'are'} over 0.50%. Add the comment Rubis requires.`
   }
   return null
+}
+
+/** What is still missing. Send goes out anyway. A blank stick is not written as zero. */
+export function wetStockSendNote(options: WetStockSendInput): string | null {
+  const parts: string[] = []
+  if (options.dayCount < options.daysInFullMonth) parts.push(`${options.monthLabel} is still open.`)
+  if (options.gasoline.noReportDays.length || options.diesel.noReportDays.length) {
+    parts.push('At least one day has no Cstore report.')
+  }
+  if (options.gasoline.missingOpening || options.diesel.missingOpening) parts.push('Day 1 has no opening.')
+  const sticks: string[] = []
+  if (options.gasoline.missingDays.length) {
+    sticks.push(`gasoline ${options.gasoline.missingDays.join(', ')}`)
+  }
+  if (options.diesel.missingDays.length) {
+    sticks.push(`diesel ${options.diesel.missingDays.join(', ')}`)
+  }
+  if (sticks.length) parts.push(`Stick still blank: ${sticks.join('; ')}.`)
+  if (!parts.length) return null
+  return `${parts.join(' ')} Rubis counts a blank stick as zero.`
 }
 
 export function wetStockEmail(input: {

@@ -50,12 +50,7 @@ export async function POST(request: NextRequest) {
     let cursorYear = WET_STOCK_FROM.year
     let cursorMonth = WET_STOCK_FROM.month
     while (cursorYear < year || (cursorYear === year && cursorMonth <= month)) {
-      const view = await loadWetStockMonth(cursorYear, cursorMonth)
-      if (view.sendBlock) {
-        const prefix = view.year === year && view.month === month ? '' : `${view.label}: `
-        return NextResponse.json({ error: `${prefix}${view.sendBlock}` }, { status: 400 })
-      }
-      views.push(view)
+      views.push(await loadWetStockMonth(cursorYear, cursorMonth))
       cursorMonth += 1
       if (cursorMonth > 12) {
         cursorMonth = 1
@@ -64,6 +59,7 @@ export async function POST(request: NextRequest) {
     }
 
     const selected = views[views.length - 1]
+    if (selected.sendBlock) return NextResponse.json({ error: selected.sendBlock }, { status: 400 })
     const filled = views.map((view) => ({
       month: view.month,
       comment: view.comment,

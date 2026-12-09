@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   WET_STOCK_ATTACHMENT,
@@ -37,6 +37,26 @@ function matchesSource(value: number | null, source: number | null): boolean {
   return Math.abs(value - source) < 0.05
 }
 
+type SheetField = 'delivery' | 'sales' | 'physical'
+
+function fieldValue(row: WetDay, field: SheetField): number | null {
+  if (field === 'delivery') return row.delivery
+  if (field === 'sales') return row.sales
+  return row.physical
+}
+
+function fieldSource(row: WetDay, field: SheetField): number | null {
+  if (field === 'delivery') return row.sourceDelivery
+  if (field === 'sales') return row.sourceSales
+  return row.sourcePhysical
+}
+
+function displayLitres(field: SheetField, value: number | null): string {
+  if (value == null) return ''
+  if (field === 'sales') return formatLitres(value, 1)
+  return formatLitres(value, 0)
+}
+
 function WetStockPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -47,9 +67,6 @@ function WetStockPage() {
   const [product, setProduct] = useState<WetProduct>('gasoline')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [selectedDay, setSelectedDay] = useState<number | null>(null)
-  const [draft, setDraft] = useState({ delivery: '', sales: '', physical: '', opening: '' })
-  const [saving, setSaving] = useState(false)
   const [comment, setComment] = useState('')
   const [recipients, setRecipients] = useState('')
   const [sending, setSending] = useState(false)
@@ -93,29 +110,18 @@ function WetStockPage() {
   }, [load])
 
   const month = view ? view[product] : null
-  const day = month?.days.find((row) => row.day === selectedDay) ?? null
+  const saveChain = useRef(Promise.resolve())
+  const shownMonth = useRef({ year: view?.year ?? 0, month: view?.month ?? 0 })
+  shownMonth.current = { year: view?.year ?? 0, month: view?.month ?? 0 }
 
-  const openDay = (row: WetDay) => {
-    setSelectedDay(row.day)
-    setDraft({
-      delivery: inputLitres(row.delivery),
-      sales: inputLitres(row.sales),
-      physical: inputLitres(row.physical),
-      opening: inputLitres(row.open)
-    })
-    setError(null)
-  }
-
-  const applyView = (next: WetStockView) => {
+  const applyView = (next: WetStockView, refreshComment: boolean) => {
     setView(next)
-    setComment(next.comment)
-    const row = next[product].days.find((item) => item.day === selectedDay)
-    if (row) openDay(row)
+    if (refreshComment) setComment(next.comment)
   }
 
   const change = async (body: Record<string, unknown>): Promise<boolean> => {
     if (!view) return false
-    setSaving(true)
+    const savedFor = { year: view.year, month: view.month }
     setError(null)
     try {
       const res = await fetch('/api/reports/wet-stock', {
@@ -128,52 +134,29 @@ function WetStockPage() {
         setError((data as { error?: string }).error || 'Could not save the change.')
         return false
       }
-      applyView(data as WetStockView)
+      if (shownMonth.current.year === savedFor.year && shownMonth.current.month === savedFor.month) {
+        applyView(data as WetStockView, body.action === 'note')
+      }
       return true
     } catch {
       setError('Could not save the change.')
       return false
-    } finally {
-      setSaving(false)
     }
   }
 
-  const saveDay = async () => {
-    if (!day) return
-    const fields: Array<{ field: 'delivery' | 'sales' | 'physical' | 'opening'; typed: string; source: number | null }> = [
-      { field: 'delivery', typed: draft.delivery, source: day.sourceDelivery },
-      { field: 'sales', typed: draft.sales, source: day.sourceSales },
-      { field: 'physical', typed: draft.physical, source: day.sourcePhysical }
-    ]
-    if (day.day === 1) fields.push({ field: 'opening', typed: draft.opening, source: day.sourceOpening })
-
-    for (const field of fields) {
-      const value = parsedLitres(field.field, field.typed)
-      if (value === 'bad') {
-        setError('Enter litres as a number.')
-        return
-      }
-      if (field.field === 'opening' && value == null) {
-        if (field.source == null) {
-          setError('Enter the opening stick.')
-          return
-        }
-        if (day.edited.opening) {
-          const cleared = await change({ action: 'clear', day: day.day, field: 'opening' })
-          if (!cleared) return
-        }
-        continue
-      }
-      if (matchesSource(value, field.source)) {
-        if (day.edited[field.field]) {
-          const cleared = await change({ action: 'clear', day: day.day, field: field.field })
-          if (!cleared) return
-        }
-        continue
-      }
-      const saved = await change({ action: 'set', day: day.day, field: field.field, value })
-      if (!saved) return
+  const commitCell = (row: WetDay, field: SheetField, typed: string) => {
+    const value = parsedLitres(field, typed)
+    if (value === 'bad') {
+      setError('Enter litres as a number.')
+      return
     }
+    const current = fieldValue(row, field)
+    if (matchesSource(value, current)) return
+    const source = fieldSource(row, field)
+    const body = matchesSource(value, source)
+      ? { action: 'clear', day: row.day, field }
+      : { action: 'set', day: row.day, field, value }
+    saveChain.current = saveChain.current.then(() => change(body)).then(() => undefined)
   }
 
   const saveComment = async () => {
@@ -226,8 +209,9 @@ function WetStockPage() {
       <div className="mx-auto max-w-6xl">
         <h1 className="text-2xl font-bold text-blue-950">Wet stock</h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-600">
-          Rubis&apos;s monthly reconciliation for Total Auto. Figures come from Cstore. A blank stick is left blank,
-          never sent as zero. A correction here does not change Cstore.
+          Rubis&apos;s monthly reconciliation for Total Auto. Click deliveries, metered sales, or the physical stick
+          and type on the row. Enter moves down. A blank stick stays blank. An edited row is marked; hover Edited
+          to see what Cstore had. A correction here does not change Cstore.
         </p>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -238,7 +222,6 @@ function WetStockPage() {
               value={view ? `${view.year}-${view.month}` : ''}
               onChange={(event) => {
                 const [year, month] = event.target.value.split('-')
-                setSelectedDay(null)
                 setSendResult(null)
                 router.replace(`/reports/wet-stock?year=${year}&month=${month}`, { scroll: false })
               }}
@@ -265,10 +248,7 @@ function WetStockPage() {
                   <button
                     key={key}
                     type="button"
-                    onClick={() => {
-                      setProduct(key)
-                      setSelectedDay(null)
-                    }}
+                    onClick={() => setProduct(key)}
                     className={`rounded-lg border bg-white p-4 text-left ${active ? 'border-blue-700 ring-1 ring-blue-700' : 'border-gray-200'}`}
                   >
                     <div className="text-sm font-semibold text-blue-950">{PRODUCT_LABEL[key]}</div>
@@ -291,97 +271,45 @@ function WetStockPage() {
               <table className="min-w-full text-sm">
                 <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                   <tr>
-                    {['Day', 'Opening', 'Deliveries', 'Sales', 'Book', 'Physical', 'Variance', 'Running %'].map((heading) => (
-                      <th key={heading} className="px-3 py-2 font-medium">
+                    {['Day', 'Opening', 'Deliveries', 'Metered', 'Book', 'Physical', 'Variance', 'Running %'].map((heading) => (
+                      <th key={heading} className="px-2 py-2 font-medium">
                         {heading}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {month.days.map((row) => (
+                  {month.days.map((row) => {
+                    const rowEdited = row.edited.delivery || row.edited.sales || row.edited.physical || row.edited.opening
+                    return (
                     <tr
                       key={row.day}
-                      className={`cursor-pointer border-t border-gray-100 ${row.look ? 'bg-amber-50' : ''} ${selectedDay === row.day ? 'bg-blue-50' : ''}`}
-                      onClick={() => openDay(row)}
+                      className={`border-t border-gray-100 focus-within:bg-blue-50 ${row.look ? 'bg-amber-50' : rowEdited ? 'bg-blue-50' : ''}`}
                     >
-                      <td className="px-3 py-2 font-medium text-gray-900">{row.day}</td>
-                      <td className="px-3 py-2 text-gray-700">
+                      <td className={`px-2 py-1 font-medium text-gray-900 ${rowEdited ? 'border-l-4 border-l-blue-600' : ''}`}>
+                        <span className="inline-flex items-center gap-1.5">
+                          {row.day}
+                          {rowEdited ? <EditedMark row={row} /> : null}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1 text-gray-700">
                         {row.open == null ? '—' : formatLitres(row.open, 0)}
                         {row.openCarried ? <span className="ml-1 text-xs text-amber-700">carried</span> : null}
                       </td>
-                      <td className="px-3 py-2 text-gray-700">
-                        {formatLitres(row.delivery, 0)}
-                        {row.edited.delivery ? <Edited /> : null}
-                      </td>
-                      <td className="px-3 py-2 text-gray-700">
-                        {formatLitres(row.sales, 1)}
-                        {row.edited.sales ? <Edited /> : null}
-                      </td>
-                      <td className="px-3 py-2 text-gray-700">{row.book == null ? '—' : formatLitres(row.book, 0)}</td>
-                      <td className="px-3 py-2">
-                        {row.physical == null ? (
-                          <span className="font-medium text-amber-700">Needed</span>
-                        ) : (
-                          <span className="text-gray-900">{formatLitres(row.physical, 0)}</span>
-                        )}
-                        {row.edited.physical ? <Edited /> : null}
-                      </td>
-                      <td className={`px-3 py-2 ${row.variance != null && row.variance < 0 ? 'text-red-700' : 'text-gray-900'}`}>
+                      <SheetCellTd row={row} field="delivery" onCommit={commitCell} />
+                      <SheetCellTd row={row} field="sales" onCommit={commitCell} />
+                      <td className="px-2 py-1 text-gray-700">{row.book == null ? '—' : formatLitres(row.book, 0)}</td>
+                      <SheetCellTd row={row} field="physical" onCommit={commitCell} />
+                      <td className={`px-2 py-1 ${row.variance != null && row.variance < 0 ? 'text-red-700' : 'text-gray-900'}`}>
                         {row.variance == null ? '—' : formatSignedLitres(row.variance)}
                       </td>
-                      <td className="px-3 py-2 text-gray-700">{row.cumPct == null ? '—' : formatWetPct(row.cumPct)}</td>
+                      <td className="px-2 py-1 text-gray-700">{row.cumPct == null ? '—' : formatWetPct(row.cumPct)}</td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
-
-            {day ? (
-              <div className="mt-4 rounded-lg border border-gray-200 bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-blue-950">
-                    {PRODUCT_LABEL[product]} · {view.label} {day.day}
-                  </h2>
-                  <button
-                    type="button"
-                    className="text-sm text-blue-700"
-                    disabled={saving}
-                    onClick={() => void change({ action: 'clear', day: day.day })}
-                  >
-                    Use Cstore figures
-                  </button>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-4">
-                  {day.day === 1 ? (
-                    <Field label="Opening" value={draft.opening} onChange={(opening) => setDraft({ ...draft, opening })} />
-                  ) : null}
-                  <Field label="Deliveries" value={draft.delivery} onChange={(delivery) => setDraft({ ...draft, delivery })} />
-                  <Field label="Sales" value={draft.sales} onChange={(sales) => setDraft({ ...draft, sales })} />
-                  <Field
-                    label="Physical stick"
-                    value={draft.physical}
-                    placeholder="Blank if not taken"
-                    onChange={(physical) => setDraft({ ...draft, physical })}
-                  />
-                </div>
-                <p className="mt-2 text-xs text-gray-500">
-                  Cstore had opening {day.sourceOpening == null ? '—' : formatLitres(day.sourceOpening, 0)}, deliveries{' '}
-                  {formatLitres(day.sourceDelivery, 0)}, sales {formatLitres(day.sourceSales, 1)}, stick{' '}
-                  {day.sourcePhysical == null ? 'blank' : formatLitres(day.sourcePhysical, 0)}.
-                </p>
-                <button
-                  type="button"
-                  className="mt-3 rounded-md bg-blue-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                  disabled={saving}
-                  onClick={() => void saveDay()}
-                >
-                  {saving ? 'Saving…' : 'Save this day'}
-                </button>
-              </div>
-            ) : (
-              <p className="mt-3 text-sm text-gray-500">Click a day to correct deliveries, sales, or the stick.</p>
-            )}
 
             <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
               <h2 className="text-base font-semibold text-blue-950">Send to Rubis</h2>
@@ -412,6 +340,7 @@ function WetStockPage() {
                 <li>{WET_STOCK_ATTACHMENT.gasoline}</li>
                 <li>{WET_STOCK_ATTACHMENT.diesel}</li>
               </ul>
+              {view.sendNote ? <p className="mt-3 text-sm text-amber-800">{view.sendNote}</p> : null}
               {sendBlock ? <p className="mt-3 text-sm text-amber-800">{sendBlock}</p> : null}
               {sendResult ? (
                 <p className={`mt-3 text-sm ${sendResult.ok ? 'text-emerald-700' : 'text-red-700'}`}>{sendResult.text}</p>
@@ -432,33 +361,144 @@ function WetStockPage() {
   )
 }
 
-function Field({
-  label,
-  value,
-  placeholder,
-  onChange
-}: {
-  label: string
-  value: string
-  placeholder?: string
-  onChange: (value: string) => void
-}) {
+function cstoreFigure(field: SheetField | 'opening', source: number | null): string {
+  if (source == null || (field !== 'delivery' && field !== 'sales' && source <= 0)) return 'blank'
+  return field === 'sales' ? formatLitres(source, 1) : formatLitres(source, 0)
+}
+
+function EditedMark({ row }: { row: WetDay }) {
+  const [tip, setTip] = useState<{ left: number; top: number; above: boolean } | null>(null)
+  const lines: Array<{ label: string; value: string }> = []
+  if (row.edited.opening) lines.push({ label: 'Opening', value: cstoreFigure('opening', row.sourceOpening) })
+  if (row.edited.delivery) lines.push({ label: 'Deliveries', value: cstoreFigure('delivery', row.sourceDelivery) })
+  if (row.edited.sales) lines.push({ label: 'Metered', value: cstoreFigure('sales', row.sourceSales) })
+  if (row.edited.physical) lines.push({ label: 'Physical', value: cstoreFigure('physical', row.sourcePhysical) })
+
+  const show = (target: HTMLElement) => {
+    const rect = target.getBoundingClientRect()
+    const above = rect.bottom + 96 > window.innerHeight
+    setTip({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 216)),
+      top: above ? rect.top - 6 : rect.bottom + 6,
+      above
+    })
+  }
+
   return (
-    <label className="block text-sm text-gray-700">
-      {label}
-      <input
-        className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        inputMode="decimal"
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+    <span
+      className="cursor-help rounded bg-blue-700 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white"
+      onMouseEnter={(event) => show(event.currentTarget)}
+      onMouseLeave={() => setTip(null)}
+    >
+      Edited
+      {tip ? (
+        <span
+          className={`pointer-events-none fixed z-50 w-52 rounded-md bg-blue-950 px-2.5 py-2 text-left text-xs font-normal normal-case tracking-normal text-white shadow-lg ${
+            tip.above ? '-translate-y-full' : ''
+          }`}
+          style={{ left: tip.left, top: tip.top }}
+        >
+          <span className="block font-semibold">Cstore had</span>
+          {lines.map((line) => (
+            <span key={line.label} className="mt-1 flex justify-between gap-3">
+              <span className="text-blue-200">{line.label}</span>
+              <span>{line.value}</span>
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
   )
 }
 
-function Edited() {
-  return <span className="ml-1 text-xs text-blue-700">edited</span>
+function SheetCellTd({
+  row,
+  field,
+  onCommit
+}: {
+  row: WetDay
+  field: SheetField
+  onCommit: (row: WetDay, field: SheetField, typed: string) => void
+}) {
+  const value = fieldValue(row, field)
+  const source = fieldSource(row, field)
+  const edited = row.edited[field]
+  const raw = inputLitres(value)
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(raw)
+  const draft = useRef(raw)
+  const skip = useRef(false)
+  const cstore =
+    source == null
+      ? 'Cstore had no figure'
+      : `Cstore had ${field === 'sales' ? formatLitres(source, 1) : formatLitres(source, 0)}`
+
+  return (
+    <td className="px-1 py-1">
+      <div className="flex items-center gap-1">
+        <input
+          data-wet-day={row.day}
+          data-wet-field={field}
+          inputMode="decimal"
+          aria-label={`${field === 'sales' ? 'Metered sales' : field === 'delivery' ? 'Deliveries' : 'Physical stick'}, day ${row.day}`}
+          title={edited ? cstore : undefined}
+          placeholder={field === 'physical' && value == null ? 'Needed' : undefined}
+          className={`w-full min-w-[5.5rem] rounded border px-1.5 py-1 text-right tabular-nums outline-none ${
+            edited ? 'border-blue-300 bg-blue-50' : 'border-transparent bg-transparent'
+          } hover:border-gray-300 focus:border-blue-700 focus:bg-white ${
+            field === 'physical' && value == null ? 'placeholder:font-medium placeholder:text-amber-700' : ''
+          }`}
+          value={editing ? text : displayLitres(field, value)}
+          onFocus={(event) => {
+            const input = event.currentTarget
+            draft.current = raw
+            setText(raw)
+            setEditing(true)
+            requestAnimationFrame(() => input.select())
+          }}
+          onChange={(event) => {
+            draft.current = event.target.value
+            setText(event.target.value)
+          }}
+          onBlur={() => {
+            setEditing(false)
+            if (skip.current) {
+              skip.current = false
+              return
+            }
+            onCommit(row, field, draft.current)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              skip.current = true
+              event.currentTarget.blur()
+              return
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              const dir = event.shiftKey ? -1 : 1
+              const next = event.currentTarget
+                .closest('tbody')
+                ?.querySelector<HTMLInputElement>(`input[data-wet-day="${row.day + dir}"][data-wet-field="${field}"]`)
+              event.currentTarget.blur()
+              next?.focus()
+            }
+          }}
+        />
+        {edited ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="shrink-0 text-xs text-blue-700"
+            title={`Use the Cstore figure. ${cstore}.`}
+            onClick={() => onCommit(row, field, source == null ? '' : inputLitres(source))}
+          >
+            ×
+          </button>
+        ) : null}
+      </div>
+    </td>
+  )
 }
 
 export default function WetStockReportPage() {
