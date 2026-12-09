@@ -11,7 +11,7 @@
  *
  * Cstore's "Regular" tank is Shift Close's unleaded. Shift Close pools unleaded, Cstore does not.
  */
-import { addCalendarDaysYmd } from '@/lib/datetime-policy'
+import { addCalendarDaysYmd, isYmd } from '@/lib/datetime-policy'
 import type { CstoreSnapshot, TankFigures } from '@/lib/day-reconcile'
 
 /** Stick and gauge readings are whole litres, so a gap this small is rounding and not a real difference. */
@@ -239,4 +239,90 @@ export function suggestOpeningFromCstore(
     return { fromDate: check.date, date: check.readingDate, unleaded, diesel }
   }
   return null
+}
+
+const STICK_NOTE_RE = /^Cstore stick for (\d{4}-\d{2}-\d{2})$/
+
+/**
+ * The morning an opening belongs on, taken from a "Cstore stick for YYYY-MM-DD" note.
+ * The stick is the end of that day, so the opening is the next morning. Null when the note is not that line.
+ */
+export function openingDateFromStickNote(notes: string): string | null {
+  const match = STICK_NOTE_RE.exec(notes.trim())
+  if (!match || !isYmd(match[1])) return null
+  return addCalendarDaysYmd(match[1], 1)
+}
+
+export type StickReadingDay = {
+  date: string
+  unleaded: number | null
+  diesel: number | null
+}
+
+export type TankReadingListRow = {
+  id: string
+  date: string
+  kind: string
+  unleadedLitres: number
+  dieselLitres: number
+  unleadedDelta: number
+  dieselDelta: number
+  notes: string
+  createdBy: string
+  createdAt: string
+}
+
+/**
+ * Recent openings and dips. A Cstore stick is listed as the next morning's opening and replaces a saved
+ * copy of that same stick, so the date and litres stay with the daily report. A dip, or an opening written
+ * by hand, stays as it was saved.
+ */
+export function recentTankReadings(
+  saved: TankReadingListRow[],
+  sticks: StickReadingDay[],
+  asOfYmd: string,
+  limit = 12
+): TankReadingListRow[] {
+  const openings = new Map<string, TankReadingListRow>()
+  const dips: TankReadingListRow[] = []
+
+  const savedNewestFirst = [...saved].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+  for (const row of savedNewestFirst) {
+    if (row.kind === 'dip') {
+      dips.push(row)
+      continue
+    }
+    if (row.kind !== 'opening') continue
+    const date = openingDateFromStickNote(row.notes) ?? row.date
+    if (openings.has(date)) continue
+    openings.set(date, { ...row, date })
+  }
+
+  for (const day of sticks) {
+    if (!stickEntered(day.unleaded) || !stickEntered(day.diesel)) continue
+    const date = addCalendarDaysYmd(day.date, 1)
+    if (date > asOfYmd) continue
+    const existing = openings.get(date)
+    if (existing && !openingDateFromStickNote(existing.notes)) continue
+    openings.set(date, {
+      id: `cstore-stick-${day.date}`,
+      date,
+      kind: 'opening',
+      unleadedLitres: day.unleaded,
+      dieselLitres: day.diesel,
+      unleadedDelta: 0,
+      dieselDelta: 0,
+      notes: `Cstore stick for ${day.date}`,
+      createdBy: 'cstore',
+      createdAt: `${date}T12:00:00.000Z`
+    })
+  }
+
+  return [...openings.values(), ...dips]
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1
+      if (a.kind !== b.kind) return a.kind === 'opening' ? -1 : 1
+      return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0
+    })
+    .slice(0, limit)
 }

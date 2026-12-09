@@ -884,7 +884,8 @@ function TankInventorySection({ data, onSaved }: { data: Payload; onSaved: () =>
             This is where openings and dip corrections are saved. An opening is the start of that
             date: earlier shift sales and fuel invoices stay behind it, and same-day invoices add
             while same-day shift sales subtract. A stick taken after those sales (last night’s close)
-            belongs on the next morning. Fuel invoices show these levels for reference while you pay.
+            belongs on the next morning, and that morning is filled in from the Cstore stick the same
+            way the ledger is. Fuel invoices show these levels for reference while you pay.
           </p>
           {!data.book ? (
             <p className="mt-3 text-sm text-amber-800">

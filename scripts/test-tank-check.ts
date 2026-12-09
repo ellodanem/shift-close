@@ -5,10 +5,13 @@ import {
   buildDayTankCheck,
   compareTank,
   endOfDayReadingFor,
+  openingDateFromStickNote,
+  recentTankReadings,
   stickEntered,
   suggestOpeningFromCstore,
   tankCheckDates,
-  type OpeningReadingInput
+  type OpeningReadingInput,
+  type TankReadingListRow
 } from '../lib/tank-check'
 
 function snapshot(date: string, tank: CstoreSnapshot['tank']): CstoreSnapshot {
@@ -228,5 +231,96 @@ describe('tankCheckDates', () => {
 
   it('respects the count when the start is far back', () => {
     assert.deepEqual(tankCheckDates('2026-11-20', 3), ['2026-11-20', '2026-11-19', '2026-11-18'])
+  })
+})
+
+function listed(partial: Partial<TankReadingListRow> & Pick<TankReadingListRow, 'id' | 'date' | 'kind'>): TankReadingListRow {
+  return {
+    unleadedLitres: 0,
+    dieselLitres: 0,
+    unleadedDelta: 0,
+    dieselDelta: 0,
+    notes: '',
+    createdBy: 'admin',
+    createdAt: `${partial.date}T12:00:00.000Z`,
+    ...partial
+  }
+}
+
+describe('recent tank readings follow the Cstore stick', () => {
+  it('puts a stick note on the next morning, even when the saved date is the year before', () => {
+    assert.equal(openingDateFromStickNote('Cstore stick for 2026-11-29'), '2026-11-30')
+    assert.equal(openingDateFromStickNote('morning dip'), null)
+  })
+
+  it('lists the stick morning and corrects a saved opening that was stored under 2025', () => {
+    const rows = recentTankReadings(
+      [
+        listed({
+          id: 'saved-nov',
+          date: '2025-11-30',
+          kind: 'opening',
+          unleadedLitres: 1685,
+          dieselLitres: 2673,
+          notes: 'Cstore stick for 2026-11-29',
+          createdAt: '2026-11-30T15:00:00.000Z'
+        }),
+        listed({
+          id: 'dip',
+          date: '2026-12-07',
+          kind: 'dip',
+          unleadedLitres: 100,
+          dieselLitres: 50,
+          unleadedDelta: -4,
+          dieselDelta: 2,
+          notes: 'afternoon stick',
+          createdAt: '2026-12-07T18:00:00.000Z'
+        })
+      ],
+      [
+        { date: '2026-11-29', unleaded: 1700, diesel: 2700 },
+        { date: '2026-11-30', unleaded: 0, diesel: 0 },
+        { date: '2026-12-06', unleaded: 10221, diesel: 7573 }
+      ],
+      '2026-12-09'
+    )
+    assert.deepEqual(
+      rows.map((row) => [row.date, row.kind, row.unleadedLitres, row.notes]),
+      [
+        ['2026-12-07', 'opening', 10221, 'Cstore stick for 2026-12-06'],
+        ['2026-12-07', 'dip', 100, 'afternoon stick'],
+        ['2026-11-30', 'opening', 1700, 'Cstore stick for 2026-11-29']
+      ]
+    )
+  })
+
+  it('keeps a hand-entered opening when that morning also has a stick', () => {
+    const rows = recentTankReadings(
+      [
+        listed({
+          id: 'hand',
+          date: '2026-12-07',
+          kind: 'opening',
+          unleadedLitres: 9999,
+          dieselLitres: 1111,
+          notes: 'morning dip on the pad',
+          createdAt: '2026-12-07T08:00:00.000Z'
+        })
+      ],
+      [{ date: '2026-12-06', unleaded: 10221, diesel: 7573 }],
+      '2026-12-09'
+    )
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].id, 'hand')
+    assert.equal(rows[0].unleadedLitres, 9999)
+  })
+
+  it('does not list a stick whose morning is still in the future', () => {
+    const rows = recentTankReadings(
+      [],
+      [{ date: '2026-12-09', unleaded: 5000, diesel: 2000 }],
+      '2026-12-09'
+    )
+    assert.deepEqual(rows, [])
   })
 })

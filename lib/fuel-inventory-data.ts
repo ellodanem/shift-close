@@ -21,7 +21,12 @@ import {
   type LedgerDay,
   type LedgerDayInput
 } from '@/lib/fuel-ledger'
-import { endOfDayReadingFor } from '@/lib/tank-check'
+import {
+  endOfDayReadingFor,
+  openingDateFromStickNote,
+  recentTankReadings,
+  type StickReadingDay
+} from '@/lib/tank-check'
 import { loadCstoreTankCheck, type CstoreTankCheckPayload } from '@/lib/tank-check-data'
 
 const HISTORY_DAYS = 180
@@ -89,6 +94,34 @@ function toIso(d: Date): string {
   return d.toISOString()
 }
 
+/**
+ * A stick note names the night the reading was taken. The opening date is the next morning.
+ * Rows saved under the wrong year (the note says 2026, the date says 2025) are moved onto that morning
+ * so the ledger and the tank check see the same day.
+ */
+async function alignStickOpeningDates(
+  readings: { id: string; kind: string; date: string; notes: string }[]
+): Promise<void> {
+  const repairs: { id: string; date: string }[] = []
+  for (const row of readings) {
+    if (row.kind !== 'opening') continue
+    const morning = openingDateFromStickNote(row.notes)
+    if (!morning || morning === row.date) continue
+    repairs.push({ id: row.id, date: morning })
+    row.date = morning
+  }
+  if (repairs.length === 0) return
+  try {
+    await prisma.$transaction(
+      repairs.map((repair) =>
+        prisma.fuelTankReading.update({ where: { id: repair.id }, data: { date: repair.date } })
+      )
+    )
+  } catch (error) {
+    console.error('Could not correct Cstore stick opening dates:', error)
+  }
+}
+
 export async function loadFuelExpectancy(options: {
   asOfYmd?: string
   canManage: boolean
@@ -116,6 +149,8 @@ export async function loadFuelExpectancy(options: {
       select: { date: true, shift: true, unleaded: true, diesel: true }
     })
   ])
+
+  await alignStickOpeningDates(readings)
 
   const openings: FuelOpeningRow[] = readings
     .filter((row) => row.kind === 'opening')
@@ -219,15 +254,16 @@ export async function loadFuelExpectancy(options: {
     console.error('Cstore tank check unavailable:', error)
   }
 
-  const recentReadings = [...readings]
-    .sort((a, b) => {
-      if (a.createdAt.getTime() !== b.createdAt.getTime()) {
-        return b.createdAt.getTime() - a.createdAt.getTime()
-      }
-      return a.id < b.id ? 1 : -1
-    })
-    .slice(0, 12)
-    .map((row) => ({
+  const sticks: StickReadingDay[] = ledgerDates.map((d) => {
+    const tank = snapshots.get(d)?.tank
+    return {
+      date: d,
+      unleaded: tank?.regular?.stick ?? null,
+      diesel: tank?.diesel?.stick ?? null
+    }
+  })
+  const recentReadings = recentTankReadings(
+    readings.map((row) => ({
       id: row.id,
       date: row.date,
       kind: row.kind,
@@ -238,7 +274,10 @@ export async function loadFuelExpectancy(options: {
       notes: row.notes,
       createdBy: row.createdBy,
       createdAt: toIso(row.createdAt)
-    }))
+    })),
+    sticks,
+    asOfYmd
+  )
 
   return {
     ...computed,
