@@ -171,6 +171,9 @@ const ICONS: Record<HomeShortcutId, { d: string | string[]; viewBox?: string }> 
   'report-fuel-comparison': {
     d: 'M8 7V3m0 18V11m8-4V3m0 18V11M5 7h14M5 11h14M8 21h8a2 2 0 002-2V7H6v12a2 2 0 002 2z'
   },
+  'report-wet-stock': {
+    d: 'M4 19h16M6 19V9l6-4 6 4v10M9 19v-4h6v4'
+  },
   'report-vendor-invoices': {
     d: 'M9 14l6-6m-5.5 3a2.5 2.5 0 100-5 2.5 2.5 0 000 5zm11 11V7l-8-4-8 4v18l8 4 8-4z'
   },

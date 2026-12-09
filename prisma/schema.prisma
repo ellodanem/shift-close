@@ -1763,3 +1763,32 @@ model CstoreDayReport {
 
   @@map("cstore_day_reports")
 }
+
+/// A correction on the Rubis wet stock month. Null is a blank stick. Cstore itself is not changed.
+model WetStockEdit {
+  id        String   @id @default(cuid())
+  year      Int
+  month     Int
+  /// gasoline | diesel
+  product   String
+  day       Int
+  /// delivery | sales | physical | opening
+  field     String
+  value     Float?
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([year, month, product, day, field])
+  @@index([year, month])
+  @@map("wet_stock_edits")
+}
+
+/// The comment Rubis requires when a month is over 0.50%. One note for the month, both products.
+model WetStockMonthNote {
+  year      Int
+  month     Int
+  comment   String   @default("")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@id([year, month])
+  @@map("wet_stock_month_notes")
+}

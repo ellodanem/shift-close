@@ -52,6 +52,7 @@
     "test:day-reconcile": "tsx --test scripts/test-day-reconcile.ts scripts/test-parse-cstore-daily-report.ts scripts/test-day-range-report.ts scripts/test-cstore-save-eligibility.ts scripts/test-mini-report.ts",
     "test:tank-check": "tsx --test scripts/test-tank-check.ts",
     "test:fuel-ledger": "tsx --test scripts/test-fuel-ledger.ts",
+    "test:wet-stock": "tsx --test scripts/test-wet-stock.ts",
     "test:over-short-report": "tsx --test scripts/test-over-short-report.ts"
   },
   "dependencies": {
@@ -66,6 +67,7 @@
     "jose": "^6.2.2",
     "jspdf": "^4.1.0",
     "jspdf-autotable": "^5.0.7",
+    "jszip": "^3.10.2",
     "mailparser": "^3.9.28",
     "next": "^14.2.0",
     "nodemailer": "^8.0.1",

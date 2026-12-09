@@ -56,6 +56,7 @@ export const SHORTCUT_TILE_BG: Record<HomeShortcutId, string> = {
   'report-supervisor': '#64748b',
   'report-over-short': '#9333ea',
   'report-fuel-comparison': '#2563eb',
+  'report-wet-stock': '#0f766e',
   'report-vendor-invoices': '#ea580c',
   'report-deposit': '#0d9488',
   'report-exception': '#dc2626',

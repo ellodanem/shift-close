@@ -66,6 +66,12 @@ export const REPORTS_NAV_ITEMS: ReportsNavItemConfig[] = [
     permission: 'reports.center'
   },
   {
+    label: 'Wet stock',
+    href: '/reports/wet-stock',
+    shortcutId: 'report-wet-stock',
+    permission: 'reports.center'
+  },
+  {
     label: 'Vendor monthly',
     href: '/vendor-payments/monthly-report',
     shortcutId: 'report-vendor-invoices',

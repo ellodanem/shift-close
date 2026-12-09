@@ -71,6 +71,7 @@ export type HomeShortcutId =
   | 'report-supervisor'
   | 'report-over-short'
   | 'report-fuel-comparison'
+  | 'report-wet-stock'
   | 'report-vendor-invoices'
   | 'report-deposit'
   | 'report-exception'
