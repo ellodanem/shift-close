@@ -647,7 +647,14 @@ function LedgerTable({
                     {r.delivered > 0 ? formatLitres(r.delivered) : <span className="text-gray-400">—</span>}
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono text-gray-700">
-                    {r.missingReport ? <span className="text-gray-400">—</span> : formatLitres(r.sold)}
+                    {r.missingReport ? (
+                      <span className="text-gray-400">—</span>
+                    ) : (
+                      <>
+                        {formatLitres(r.sold)}
+                        {r.soldFromLog ? <span className="ml-1 text-xs text-gray-400">Sales Log</span> : null}
+                      </>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono text-gray-700">
                     {r.missingReport ? <span className="text-gray-400">—</span> : litresOrDash(r.book)}

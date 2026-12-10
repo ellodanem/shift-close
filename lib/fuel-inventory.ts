@@ -389,7 +389,7 @@ function gradeHorizon(onHand: number, demand: number, grade: FuelGrade): GradeHo
     projectedOnHand,
     projectedUsable,
     enough,
-    shortBy: enough ? 0 : roundLitres(demand - usableNow)
+    shortBy: enough ? 0 : roundLitres(demand - usableNow + (onHand < 0 ? -onHand : 0))
   }
 }
 
@@ -402,11 +402,35 @@ function horizonPair(onHand: FuelPair, demand: FuelPair): HorizonPair {
 
 export type FuelExpectancyOptions = {
   /**
-   * Dates that have a Cstore daily report. A day from the opening morning up to yesterday
-   * that is not in this list is still sitting on the tank: its sales were never subtracted.
-   * Omit it and those days are left out of the forecast.
+   * Dates whose sales are already in the book: a saved Cstore daily report, or a Sales Log day.
+   * A day from the opening morning up to yesterday that is not in this list is still sitting on
+   * the tank. Omit it and those days are left out of the forecast.
    */
   reportedDates?: string[]
+}
+
+/**
+ * The Sales Log is the whole day's pump total, so it replaces shift sales on that date.
+ * Days that already have a Cstore daily report are left on their shift sales: that day's
+ * stick already contains the litres, and the weekday averages stay as they were.
+ */
+export function withSalesLog(
+  sales: FuelSaleRow[],
+  logs: Array<{ date: string; unleaded: number; diesel: number }>,
+  reportDates: string[] = []
+): FuelSaleRow[] {
+  const reported = new Set(reportDates)
+  const incoming = logs.filter((row) => !reported.has(row.date))
+  if (incoming.length === 0) return sales
+  const byDate = new Set(incoming.map((row) => row.date))
+  const kept = sales.filter((row) => !byDate.has(row.date))
+  const added: FuelSaleRow[] = incoming.map((row) => ({
+    date: row.date,
+    shift: 'sales-log',
+    unleaded: row.unleaded,
+    diesel: row.diesel
+  }))
+  return [...kept, ...added]
 }
 
 function projectCover(
@@ -533,7 +557,23 @@ export function computeFuelExpectancy(
   const dailyDemand = (mode: 'typical' | 'busy', grade: FuelGrade) => (ymd: string) =>
     weekdayAverages[weekdayIndexFromYmd(ymd)]?.[mode][grade] ?? 0
 
+  const emptiedOn = (grade: FuelGrade): string => {
+    if (!book) return asOfYmd
+    let level = grade === 'unleaded' ? book.opening.unleadedLitres : book.opening.dieselLitres
+    for (let cursor = book.opening.date; cursor <= asOfYmd; cursor = addCalendarDaysYmd(cursor, 1)) {
+      for (const row of inputs.deliveries) {
+        if (row.date !== cursor) continue
+        const added = grade === 'unleaded' ? row.unleadedLitres : row.dieselLitres
+        if (added != null) level += added
+      }
+      level -= soldOn(cursor)[grade]
+      if (level <= 0) return cursor
+    }
+    return asOfYmd
+  }
+
   const coverFor = (usable: number, grade: FuelGrade, mode: 'typical' | 'busy'): DaysOfCover => {
+    if ((book?.onHand[grade] ?? 0) <= 0) return { days: 0, runsOutOn: emptiedOn(grade) }
     let fuel = usable
     for (const date of missingDates) {
       const demand = stillToCome(date, mode)[grade]

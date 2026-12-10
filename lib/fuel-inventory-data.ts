@@ -3,6 +3,7 @@ import { invoiceDateToInputValue } from '@/lib/invoiceHelpers'
 import {
   computeBook,
   computeFuelExpectancy,
+  withSalesLog,
   type FuelDeliveryRow,
   type FuelDipRow,
   type FuelExpectancyComputed,
@@ -11,6 +12,7 @@ import {
 } from '@/lib/fuel-inventory'
 import { prisma } from '@/lib/prisma'
 import { loadCstoreSnapshots } from '@/lib/cstore-day-report'
+import { loadCstoreSalesLog, type SalesLogSnapshot } from '@/lib/cstore-sales-log'
 import type { CstoreSnapshot } from '@/lib/day-reconcile'
 import {
   LEDGER_FROM,
@@ -40,6 +42,26 @@ export type FuelBaseline = {
   date: string | null
   /** For a Cstore baseline, the day whose end-of-day stick it is. */
   fromDate: string | null
+}
+
+function salesLogInput(
+  date: string,
+  log: SalesLogSnapshot,
+  saved: { unleaded: number; diesel: number } | null
+): LedgerDayInput {
+  const grade = (sold: number, savedReading: number | null) => ({
+    cstoreOpening: null,
+    delivered: null,
+    sold,
+    stick: null,
+    savedReading,
+    soldFromLog: true as const
+  })
+  return {
+    date,
+    unleaded: grade(log.unleadedLitres, saved?.unleaded ?? null),
+    diesel: grade(log.dieselLitres, saved?.diesel ?? null)
+  }
 }
 
 function missingReportInput(date: string): LedgerDayInput {
@@ -196,32 +218,47 @@ export async function loadFuelExpectancy(options: {
     dieselLitres: row.dieselLitres
   }))
 
-  const saleRows: FuelSaleRow[] = sales.map((row) => ({
-    date: row.date,
-    shift: row.shift,
-    unleaded: row.unleaded || 0,
-    diesel: row.diesel || 0
-  }))
-
-  // The daily ledger comes from Cstore's daily reports (stick, deliveries logged there, litres sold).
+  // The daily ledger comes from Cstore's daily reports. The Sales Log fills litres on days that report is not saved.
   const ledgerStart = [LEDGER_FROM, addCalendarDaysYmd(asOfYmd, -LEDGER_MAX_DAYS)].reduce((a, b) => (a > b ? a : b))
   const ledgerDates: string[] = []
   for (let d = ledgerStart; d < asOfYmd; d = addCalendarDaysYmd(d, 1)) ledgerDates.push(d)
-  const snapshots = await loadCstoreSnapshots(ledgerDates)
+  const [snapshots, salesLog] = await Promise.all([
+    loadCstoreSnapshots(ledgerDates),
+    loadCstoreSalesLog([...ledgerDates, asOfYmd])
+  ])
+
+  const saleRows: FuelSaleRow[] = withSalesLog(
+    sales.map((row) => ({
+      date: row.date,
+      shift: row.shift,
+      unleaded: row.unleaded || 0,
+      diesel: row.diesel || 0
+    })),
+    [...salesLog.values()].map((row) => ({
+      date: row.date,
+      unleaded: row.unleadedLitres,
+      diesel: row.dieselLitres
+    })),
+    [...snapshots.keys()]
+  )
   const savedOpenings = openings.map((o) => ({
     date: o.date,
     createdAt: o.createdAt,
     unleadedLitres: o.unleadedLitres,
     dieselLitres: o.dieselLitres
   }))
-  const firstReported = ledgerDates.find((d) => snapshots.has(d)) ?? null
+  const knownDay = (d: string) => snapshots.has(d) || salesLog.has(d)
+  const firstReported = ledgerDates.find((d) => knownDay(d)) ?? null
   const ledger = buildLedger(
     ledgerDates
-      .filter((d) => snapshots.has(d) || (firstReported != null && d > firstReported))
+      .filter((d) => knownDay(d) || (firstReported != null && d > firstReported))
       .map((d) => {
         const snap = snapshots.get(d)
-        if (!snap) return missingReportInput(d)
-        return ledgerInputFor(d, snap, endOfDayReadingFor(d, savedOpenings))
+        const saved = endOfDayReadingFor(d, savedOpenings)
+        if (snap) return ledgerInputFor(d, snap, saved)
+        const log = salesLog.get(d)
+        if (log) return salesLogInput(d, log, saved)
+        return missingReportInput(d)
       })
   )
 
@@ -252,7 +289,9 @@ export async function loadFuelExpectancy(options: {
   const computed = computeFuelExpectancy(
     { openings: bookOpenings, dips, deliveries, sales: saleRows },
     asOfYmd,
-    { reportedDates: [...snapshots.keys()] }
+    {
+      reportedDates: [...new Set([...snapshots.keys(), ...salesLog.keys()])].filter((date) => date < asOfYmd)
+    }
   )
 
   let cstoreCheck: CstoreTankCheckPayload = { days: [], suggestion: null }

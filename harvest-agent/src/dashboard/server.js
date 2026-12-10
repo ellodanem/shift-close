@@ -341,6 +341,20 @@ function createDashboardServer(config, activityLog, status, actions = {}) {
     res.json({ ok: true, started: true })
   })
 
+  app.post('/api/run-cstore-sales-log', async (req, res) => {
+    if (!actions.runCstoreSalesLog) {
+      return res.status(501).json({ ok: false, error: 'Not available' })
+    }
+    if (isPaused()) {
+      return res.status(423).json({ ok: false, error: getPauseInfo()?.message || 'Agent is paused' })
+    }
+    activityLog.add('Manual Cstore sales log triggered (last 7 days)')
+    actions.runCstoreSalesLog('manual-dashboard', {}).catch((err) => {
+      activityLog.add(`Cstore sales log error: ${err.message}`)
+    })
+    res.json({ ok: true, started: true })
+  })
+
   return app
 }
 

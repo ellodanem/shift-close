@@ -558,6 +558,7 @@
     const TASK_NAMES = {
       cstore_keepalive: 'Cstore keep-alive',
       cstore_day_reports: 'Cstore day reports',
+      cstore_sales_log: 'Cstore sales log',
       customer_accounts: 'Customer accounts',
       vendor_invoices: 'Vendor invoices',
       fuel_invoices: 'Fuel invoices',
@@ -567,7 +568,7 @@
       return TASK_NAMES[key] || String(key || '').replace(/_/g, ' ')
     }
     function prettyMessage(msg) {
-      return String(msg || '').replace(/\b(cstore_keepalive|cstore_day_reports|customer_accounts|vendor_invoices|fuel_invoices|lpg_invoices)\b/g, (k) => taskName(k))
+      return String(msg || '').replace(/\b(cstore_keepalive|cstore_day_reports|cstore_sales_log|customer_accounts|vendor_invoices|fuel_invoices|lpg_invoices)\b/g, (k) => taskName(k))
     }
     function severity(msg) {
       const m = String(msg || '').toLowerCase()
@@ -590,6 +591,7 @@
     const JOBS = [
       { id: 'keepalive', name: 'Cstore keep-alive', icon: 'activity', taskKey: 'cstore_keepalive', kind: 'keepalive', run: '/api/run-keepalive', desc: 'Keeps the Cstore login alive.' },
       { id: 'dayreports', name: 'Cstore day reports', icon: 'calendar', taskKey: 'cstore_day_reports', kind: 'dayreports', run: '/api/run-cstore-day-reports', desc: 'Reads each finished day from Cstore.' },
+      { id: 'saleslog', name: 'Cstore sales log', icon: 'droplet', taskKey: 'cstore_sales_log', kind: 'saleslog', run: '/api/run-cstore-sales-log', desc: 'Reads Gas → Reports → Sales Log for the fuel page. Does not change the day report.' },
       { id: 'cust', name: 'Customer accounts', icon: 'users', taskKey: 'customer_accounts', kind: 'scheduled', cfgKey: 'customerAccountsSchedule', defScope: 'previous', run: '/api/run-customer-accounts', desc: 'Harvests the full customer list for a month.' },
       { id: 'vend', name: 'Vendor invoices', icon: 'file', taskKey: 'vendor_invoices', kind: 'scheduled', cfgKey: 'vendorInvoicesSchedule', defScope: 'previous', vendor: true, run: '/api/run-vendor-invoices', desc: 'Harvests vendor invoices for a month.' },
       { id: 'fuel', name: 'Fuel invoices', icon: 'droplet', taskKey: 'fuel_invoices', kind: 'scheduled', cfgKey: 'fuelInvoicesSchedule', defScope: 'current', run: '/api/run-fuel-invoices', desc: 'Gas Delivery invoices that are still unpaid.' },
@@ -652,6 +654,7 @@
         const save = m === 'on' ? 'auto-save on' : m === 'dry-run' ? 'auto-save dry run' : 'auto-save off'
         return `At each keep-alive time · ${save}`
       }
+      if (job.kind === 'saleslog') return 'At each keep-alive time, after the day reports'
       const s = jobSchedule(job)
       return s.frequency === 'off' ? 'Off · runs only when you click Run now' : `${describeSchedule(s)} · ${scopeText(s)}`
     }
@@ -963,6 +966,10 @@
       } else if (job.kind === 'dayreports') {
         body += `<div class="preview muted">Day reports are read at every keep-alive time. To change when that happens, edit <strong>Cstore keep-alive</strong>. Auto-save is in <a href="#settings" class="btn-link" data-nav="settings" style="padding:0">Settings</a>.</div>`
         body += runOnceHtml(job, { ...draft, runOpen: true })
+        foot = '<button type="button" class="btn btn-outline" data-action="drawer-close">Close</button>'
+      } else if (job.kind === 'saleslog') {
+        body += `<div class="preview muted">The Sales Log is read at every keep-alive time, after the day reports. It fills fuel litres when a day has not been saved. It does not change the day report.</div>`
+        body += `<button type="button" class="btn btn-outline" data-action="drawer-run" ${runsBlocked(st) ? 'disabled' : ''}>${icon('play', 14)} Run now</button>`
         foot = '<button type="button" class="btn btn-outline" data-action="drawer-close">Close</button>'
       }
       $('drawerBody').innerHTML = body

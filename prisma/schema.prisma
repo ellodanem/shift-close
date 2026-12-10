@@ -1764,6 +1764,24 @@ model CstoreDayReport {
   @@map("cstore_day_reports")
 }
 
+/// Litres from Cstore Gas → Reports → Sales Log. Used by fuel insights when that day's
+/// daily report has not been saved. Never written into the day report, so end of day is unchanged.
+model CstoreSalesLogDay {
+  id            String   @id @default(cuid())
+  date          String   @unique
+  regularLitres Float    @default(0) @map("regular_litres")
+  plusLitres    Float    @default(0) @map("plus_litres")
+  superLitres   Float    @default(0) @map("super_litres")
+  dieselLitres  Float    @default(0) @map("diesel_litres")
+  /// agent | manual
+  source        String   @default("agent")
+  pulledAt      DateTime @default(now()) @map("pulled_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("cstore_sales_log_days")
+}
+
 /// A correction on the Rubis wet stock month. Null is a blank stick. Cstore itself is not changed.
 model WetStockEdit {
   id        String   @id @default(cuid())

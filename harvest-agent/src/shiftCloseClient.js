@@ -98,6 +98,13 @@ async function sendVendorCheckImport(config, body) {
   })
 }
 
+async function sendCstoreSalesLogImport(config, body) {
+  return postJson(config, '/api/harvest-agent/import/cstore-sales-log', {
+    ...identity(config),
+    ...body
+  })
+}
+
 async function sendCstoreDayReportImport(config, body) {
   return postJson(config, '/api/harvest-agent/import/cstore-day-report', {
     ...identity(config),
@@ -148,6 +155,7 @@ module.exports = {
   sendVendorCheckImport,
   sendFuelInvoiceImport,
   sendCstoreDayReportImport,
+  sendCstoreSalesLogImport,
   fetchCstoreSaveEligibleDates,
   fetchHarvestCustomers,
   addHarvestCustomers,

@@ -6,7 +6,7 @@
  *
  *   Opening   the previous morning's reading (the Cstore stick, or the reading saved here)
  *   Delivered what was logged as received that day
- *   Sold      litres through the pumps (Cstore daily report)
+ *   Sold      litres through the pumps (Cstore daily report, or the Sales Log when that report is not saved yet)
  *   Should be Opening + Delivered - Sold
  *   Reading   the next morning's Veeder-Root reading (that is this day's close)
  *   Difference Reading - Should be
@@ -53,6 +53,8 @@ export type LedgerGradeInput = {
   savedReading: number | null
   /** True when this day has no Cstore report, so sold and delivered are unknown. */
   missingReport?: boolean
+  /** Sold came from Gas → Reports → Sales Log because the daily report is not saved yet. */
+  soldFromLog?: boolean
 }
 
 export type LedgerDayInput = {
@@ -82,6 +84,8 @@ export type LedgerGradeRow = {
   openFrom?: string
   /** The Cstore report for this day has not come in. Sold and delivered are unknown, not zero. */
   missingReport?: boolean
+  /** Sold is the Sales Log figure. The daily report, and usually the next morning's stick, are still out. */
+  soldFromLog?: boolean
 }
 
 export type LedgerDay = {
@@ -170,7 +174,8 @@ function buildGrade(
       status,
       seen,
       message: '',
-      ...(missingReport ? { missingReport: true } : {})
+      ...(missingReport ? { missingReport: true } : {}),
+      ...(input.soldFromLog ? { soldFromLog: true } : {})
     })
 
     prevDate = day.date
@@ -209,8 +214,11 @@ function buildGrade(
       return
     }
     const date = days[idx].date
+    const fromLog = days[idx][grade].soldFromLog === true
     if (r.open == null && r.reading != null) {
       r.message = 'There is no starting level for this day, so it cannot be checked.'
+    } else if (r.reading == null && fromLog) {
+      r.message = `Sold is from the Sales Log. The morning reading for ${monthDayLabel(addCalendarDaysYmd(date, 1))} has not been entered, so this day cannot be checked.`
     } else if (r.reading == null) {
       r.message = `The morning reading for ${monthDayLabel(addCalendarDaysYmd(date, 1))} has not been entered, so this day cannot be checked.`
     } else if (r.openCarried) {
@@ -345,6 +353,7 @@ export function ledgerAttention(rows: LedgerDay[], lastDate: string, days = 7): 
       })
     } else if (missing.length > 0) {
       const noReport = missing.some((g) => day[g].missingReport)
+      const fromLog = missing.some((g) => day[g].soldFromLog)
       out.push({
         date: day.date,
         status: 'missing',
@@ -353,9 +362,13 @@ export function ledgerAttention(rows: LedgerDay[], lastDate: string, days = 7): 
           : `${monthDayLabel(day.date)}: morning reading not entered`,
         detail: noReport
           ? `Sales for ${monthDayLabel(day.date)} are not in the book yet.`
-          : `The reading for ${monthDayLabel(addCalendarDaysYmd(day.date, 1))} is missing for ${missing
-              .map((g) => GRADE_LABEL[g])
-              .join(' and ')}.`
+          : fromLog
+            ? `Sold is in from the Sales Log. The reading for ${monthDayLabel(addCalendarDaysYmd(day.date, 1))} is still missing for ${missing
+                .map((g) => GRADE_LABEL[g])
+                .join(' and ')}.`
+            : `The reading for ${monthDayLabel(addCalendarDaysYmd(day.date, 1))} is missing for ${missing
+                .map((g) => GRADE_LABEL[g])
+                .join(' and ')}.`
       })
     }
   }

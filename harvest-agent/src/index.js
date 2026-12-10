@@ -6,6 +6,7 @@
  *            node src/index.js --once --task=fuel_invoices --month=2026-09
  *            node src/index.js --once --task=lpg_invoices --month=2026-08
  *            node src/index.js --once --task=cstore_day_reports [--date=2026-11-06]
+ *            node src/index.js --once --task=cstore_sales_log
  */
 
 require('dotenv').config()
@@ -16,7 +17,8 @@ const { runFirstCustomerCreditReport } = require('./customerAccounts')
 const { runVendorInvoices } = require('./vendorInvoices')
 const { runFuelDeliveries } = require('./fuelDeliveries')
 const { runCstoreDayReports, monthDates } = require('./cstoreDayReport')
-const { sendHeartbeat, sendTask, sendCustomerCreditImport, sendVendorInvoiceImport, sendVendorCheckImport, sendFuelInvoiceImport, sendCstoreDayReportImport, fetchCstoreSaveEligibleDates, claimHarvestSync, reportHarvestSyncStep } = require('./shiftCloseClient')
+const { runCstoreSalesLog } = require('./cstoreSalesLog')
+const { sendHeartbeat, sendTask, sendCustomerCreditImport, sendVendorInvoiceImport, sendVendorCheckImport, sendFuelInvoiceImport, sendCstoreDayReportImport, sendCstoreSalesLogImport, fetchCstoreSaveEligibleDates, claimHarvestSync, reportHarvestSyncStep } = require('./shiftCloseClient')
 const { executeSyncRun } = require('./syncRunner')
 const { startSlotWatcher, startJobScheduleWatcher, zonedParts, monthForScope, nextKeepaliveLabel, describeCustomerSchedule, describeVendorSchedule, describeFuelSchedule, describeLpgSchedule, formatSlotHours } = require('./schedule')
 const { isPaused, pauseAgent, getPauseInfo } = require('./agentState')
@@ -298,6 +300,58 @@ async function runCstoreDayReportsCycle(reason, options = {}) {
 
   const days = Array.isArray(result.days) ? result.days : []
   await recordJob(config, 'cstore_day_reports', startedAt, { ...result, days: undefined }, { reason, days })
+  running = false
+  if (status) status.jobRunning = false
+  return result
+}
+
+/**
+ * Read Gas → Reports → Sales Log for the recent days and store the litres.
+ * Separate from the day-report run: it does not start or save a day.
+ */
+async function runCstoreSalesLogCycle(reason, options = {}) {
+  if (chromeBusy(options)) {
+    console.log(`[Harvest] Skip ${reason} — a job is already running`)
+    return
+  }
+  if (isPaused()) {
+    const info = getPauseInfo()
+    console.log(`[Harvest] Skip ${reason} — paused (${info?.reason || 'paused'})`)
+    if (activityLog) activityLog.add(`Skipped Cstore sales log (${info?.message || 'paused'})`)
+    return
+  }
+
+  running = true
+  if (status) status.jobRunning = true
+  const config = loadConfig()
+  const startedAt = new Date()
+  console.log(`[Harvest] Starting cstore_sales_log (${reason})`)
+  if (activityLog) activityLog.add(`Cstore sales log started (${reason})`)
+
+  let result
+  try {
+    result = await runCstoreSalesLog(config, {
+      ...(options.dates ? { dates: options.dates } : {}),
+      onReport: async ({ html }) => {
+        const res = await sendCstoreSalesLogImport(config, { html })
+        const count = Number(res.count) || 0
+        return {
+          ok: true,
+          count,
+          message: count ? `${count} day(s) saved` : 'no sales rows in that range'
+        }
+      },
+      log: (message) => {
+        console.log(`[Harvest] ${message}`)
+        if (activityLog) activityLog.add(message)
+      },
+      hooks: createLoginHooks(config)
+    })
+  } catch (err) {
+    result = { ok: false, loginRequired: false, message: err.message || String(err) }
+  }
+
+  await recordJob(config, 'cstore_sales_log', startedAt, result, { reason })
   running = false
   if (status) status.jobRunning = false
   return result
@@ -1042,6 +1096,7 @@ function startDashboard(config) {
     runFuelInvoices: runFuelInvoicesCycle,
     runLpgInvoices: runLpgInvoicesCycle,
     runCstoreDayReports: runCstoreDayReportsCycle,
+    runCstoreSalesLog: runCstoreSalesLogCycle,
     onResume: () => {
       pauseNotified = false
       if (status) {
@@ -1118,6 +1173,9 @@ function start() {
       if (keep && keep.ok) {
         await runCstoreDayReportsCycle(`slot:${key}`).catch((err) => {
           console.error('[Harvest] Cstore day reports error:', err)
+        })
+        await runCstoreSalesLogCycle(`slot:${key}`).catch((err) => {
+          console.error('[Harvest] Cstore sales log error:', err)
         })
       }
     }
@@ -1289,6 +1347,14 @@ async function runCliOnce() {
     return
   }
 
+  if (taskName === 'cstore_sales_log') {
+    const dateArg = process.argv.find((a) => a.startsWith('--date='))
+    const dates = dateArg ? [dateArg.slice('--date='.length).trim()] : undefined
+    const result = await runCstoreSalesLogCycle('once', { dates })
+    process.exit(result?.ok ? 0 : 1)
+    return
+  }
+
   const keepResult = await runKeepaliveCycle('once')
   process.exit(keepResult?.ok ? 0 : 1)
 }
@@ -1312,6 +1378,7 @@ module.exports = {
   runKeepaliveCycle,
   runCstoreSignInCycle,
   runCstoreDayReportsCycle,
+  runCstoreSalesLogCycle,
   runCustomerAccountsCycle,
   runVendorInvoicesCycle,
   runFuelInvoicesCycle,

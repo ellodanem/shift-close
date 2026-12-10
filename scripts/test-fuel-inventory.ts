@@ -10,6 +10,7 @@ import {
   lastWeekdaySamples,
   openingBaselineConflict,
   usableLitres,
+  withSalesLog,
   weekendEndYmd,
   weekdayIndexFromYmd,
   type FuelInventoryInputs
@@ -371,6 +372,27 @@ describe('fuel expectancy forecasts', () => {
     assert.equal(unchanged.horizons.length, 3)
     assert.equal(unchanged.horizons[0].id, 'restOfToday')
     assert.equal(unchanged.horizons[0].typicalDemand.unleaded, 7000)
+  })
+
+  it('counts Sales Log litres instead of a guessed Wednesday', () => {
+    const thursdays = ['2026-11-05', '2026-11-12', '2026-11-19', '2026-11-26', '2026-12-03']
+    const shiftSales = thursdays.map((date) => ({ date, shift: '6-1', unleaded: 7000, diesel: 3000 }))
+    const sales = withSalesLog(shiftSales, [{ date: '2026-12-09', unleaded: 7793.907, diesel: 4768.198 }])
+    const result = computeFuelExpectancy(
+      inputs({
+        openings: [{ ...opening, date: '2026-12-09', unleadedLitres: 12333, dieselLitres: 3368 }],
+        sales
+      }),
+      '2026-12-10',
+      { reportedDates: ['2026-12-08', '2026-12-09'] }
+    )
+    assert.equal(result.horizons.some((h) => h.id.startsWith('unlogged:')), false)
+    assert.equal(result.horizons[0].id, 'restOfToday')
+    assert.equal(result.horizons[0].typicalDemand.unleaded, 7000)
+    assert.equal(result.book?.onHand.unleaded, 4539.1)
+    assert.equal(result.book?.onHand.diesel, -1400.2)
+    assert.equal(result.daysOfCoverTypical.diesel.days, 0)
+    assert.equal(result.daysOfCoverTypical.diesel.runsOutOn, '2026-12-09')
   })
 })
 

@@ -215,6 +215,22 @@ describe('fuel ledger rules', () => {
     assert.equal(items[0].title, 'Dec 9: no Cstore report')
   })
 
+  it('uses the Sales Log litres when the day report is missing and still asks for the reading', () => {
+    const rows = buildLedger([
+      day('2026-12-08', { cstoreOpening: 21022, sold: 8678.1, stick: 12333 }),
+      day('2026-12-09', { sold: 7793.907, delivered: null, stick: null, savedReading: null, soldFromLog: true })
+    ])
+    assert.equal(rows[1].unleaded.open, 12333)
+    assert.equal(rows[1].unleaded.sold, 7793.907)
+    assert.equal(rows[1].unleaded.missingReport, undefined)
+    assert.equal(rows[1].unleaded.soldFromLog, true)
+    assert.equal(rows[1].unleaded.status, 'missing')
+    assert.match(rows[1].unleaded.message, /Sales Log/)
+    const items = ledgerAttention(rows, '2026-12-09', 7)
+    assert.equal(items[0].title, 'Dec 9: morning reading not entered')
+    assert.match(items[0].detail, /Sales Log/)
+  })
+
   it('treats a gap of exactly the limit as matching and one litre over as a check', () => {
     const base = { cstoreOpening: 5000, delivered: 0, sold: 1000 }
     const exact = buildLedger([day('2026-12-01', { ...base, stick: 4100 })])[0].unleaded
