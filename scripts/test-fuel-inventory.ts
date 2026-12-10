@@ -331,6 +331,47 @@ describe('fuel expectancy forecasts', () => {
     assert.ok(rest.typical.unleaded.shortBy > 0)
     assert.equal(result.book?.usable.unleaded, 500)
   })
+
+  it('keeps a day with no Cstore report on the horizon when the opening is still that morning', () => {
+    const wednesdays = ['2026-11-04', '2026-11-11', '2026-11-18', '2026-11-25', '2026-12-02']
+    const thursdays = ['2026-11-05', '2026-11-12', '2026-11-19', '2026-11-26', '2026-12-03']
+    const sales = [
+      ...wednesdays.map((date) => ({ date, shift: '6-1', unleaded: 8000, diesel: 4000 })),
+      ...thursdays.map((date) => ({ date, shift: '6-1', unleaded: 7000, diesel: 3000 }))
+    ]
+    const openings = [{ ...opening, date: '2026-12-09', unleadedLitres: 12000, dieselLitres: 5000 }]
+    const withGap = computeFuelExpectancy(inputs({ openings, sales }), '2026-12-10', {
+      reportedDates: ['2026-12-08']
+    })
+    assert.equal(weekdayIndexFromYmd('2026-12-09'), 3)
+    assert.equal(withGap.horizons[0].id, 'unlogged:2026-12-09')
+    assert.equal(withGap.horizons[0].label, 'Wednesday (no sales logged)')
+    assert.equal(withGap.horizons[0].typicalDemand.unleaded, 8000)
+    const rest = withGap.horizons.find((h) => h.id === 'restOfToday')
+    assert.ok(rest)
+    assert.equal(rest.label, 'Rest of Thursday')
+    assert.equal(rest.typicalDemand.unleaded, 15000)
+    assert.equal(rest.typical.unleaded.enough, false)
+    assert.equal(withGap.horizons.length, 4)
+    assert.equal(withGap.daysOfCoverTypical.unleaded.days, 0.3)
+    assert.equal(withGap.daysOfCoverTypical.unleaded.runsOutOn, '2026-12-10')
+
+    const alreadyOut = computeFuelExpectancy(
+      inputs({
+        openings: [{ ...opening, date: '2026-12-09', unleadedLitres: 3000, dieselLitres: 5000 }],
+        sales
+      }),
+      '2026-12-10',
+      { reportedDates: ['2026-12-08'] }
+    )
+    assert.equal(alreadyOut.daysOfCoverTypical.unleaded.days, 0)
+    assert.equal(alreadyOut.daysOfCoverTypical.unleaded.runsOutOn, '2026-12-09')
+
+    const unchanged = computeFuelExpectancy(inputs({ openings, sales }), '2026-12-10')
+    assert.equal(unchanged.horizons.length, 3)
+    assert.equal(unchanged.horizons[0].id, 'restOfToday')
+    assert.equal(unchanged.horizons[0].typicalDemand.unleaded, 7000)
+  })
 })
 
 describe('harvest fuel invoice volume backfill', () => {

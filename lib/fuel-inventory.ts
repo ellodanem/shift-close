@@ -100,7 +100,8 @@ export type HorizonPair = {
 }
 
 export type FuelHorizon = {
-  id: 'restOfToday' | 'tomorrow' | 'dayAfter'
+  /** `unlogged:` is a day since the opening whose Cstore report is not in yet. */
+  id: 'restOfToday' | 'tomorrow' | 'dayAfter' | `unlogged:${string}`
   label: string
   throughDate: string
   typicalDemand: FuelPair
@@ -378,10 +379,6 @@ export function buildWeekdayAverages(
   })
 }
 
-function remainingToday(typicalOrBusy: FuelPair, soldToday: FuelPair): FuelPair {
-  return clampPair(subPair(typicalOrBusy, soldToday))
-}
-
 function gradeHorizon(onHand: number, demand: number, grade: FuelGrade): GradeHorizonResult {
   const projectedOnHand = roundLitres(onHand - demand)
   const projectedUsable = usableLitres(projectedOnHand, grade)
@@ -403,27 +400,13 @@ function horizonPair(onHand: FuelPair, demand: FuelPair): HorizonPair {
   }
 }
 
-function demandBetween(
-  startYmd: string,
-  endYmd: string,
-  remainingFirstDay: FuelPair,
-  averages: WeekdayAverages[],
-  mode: 'typical' | 'busy'
-): FuelPair {
-  let demand: FuelPair = { unleaded: 0, diesel: 0 }
-  let cursor = startYmd
-  let first = true
-  while (cursor <= endYmd) {
-    if (first) {
-      demand = addPair(demand, remainingFirstDay)
-      first = false
-    } else {
-      const avg = averages[weekdayIndexFromYmd(cursor)]
-      demand = addPair(demand, avg?.[mode] ?? { unleaded: 0, diesel: 0 })
-    }
-    cursor = addCalendarDaysYmd(cursor, 1)
-  }
-  return demand
+export type FuelExpectancyOptions = {
+  /**
+   * Dates that have a Cstore daily report. A day from the opening morning up to yesterday
+   * that is not in this list is still sitting on the tank: its sales were never subtracted.
+   * Omit it and those days are left out of the forecast.
+   */
+  reportedDates?: string[]
 }
 
 function projectCover(
@@ -462,7 +445,8 @@ function projectCover(
 
 export function computeFuelExpectancy(
   inputs: FuelInventoryInputs,
-  asOfYmd: string
+  asOfYmd: string,
+  options?: FuelExpectancyOptions
 ): FuelExpectancyComputed {
   const weekday = weekdayIndexFromYmd(asOfYmd)
   const book = computeBook(inputs, asOfYmd)
@@ -470,9 +454,28 @@ export function computeFuelExpectancy(
   const weekdayAverages = buildWeekdayAverages(daily, asOfYmd)
   const todayAverage = weekdayAverages[weekday] ?? null
 
-  const soldToday = daily.find((row) => row.date === asOfYmd) ?? { unleaded: 0, diesel: 0 }
-  const remainingTodayTypical = remainingToday(todayAverage?.typical ?? { unleaded: 0, diesel: 0 }, soldToday)
-  const remainingTodayBusy = remainingToday(todayAverage?.busy ?? { unleaded: 0, diesel: 0 }, soldToday)
+  const soldOn = (ymd: string): FuelPair => {
+    const row = daily.find((item) => item.date === ymd)
+    return { unleaded: row?.unleaded ?? 0, diesel: row?.diesel ?? 0 }
+  }
+  const stillToCome = (ymd: string, mode: 'typical' | 'busy'): FuelPair => {
+    const avg = weekdayAverages[weekdayIndexFromYmd(ymd)]
+    const base = avg?.[mode] ?? { unleaded: 0, diesel: 0 }
+    return clampPair(subPair(base, soldOn(ymd)))
+  }
+
+  const soldToday = soldOn(asOfYmd)
+  const remainingTodayTypical = stillToCome(asOfYmd, 'typical')
+  const remainingTodayBusy = stillToCome(asOfYmd, 'busy')
+
+  // Days the stick still includes, because that morning's report never arrived.
+  const missingDates: string[] = []
+  if (options?.reportedDates && book && book.opening.date < asOfYmd) {
+    const reported = new Set(options.reportedDates)
+    for (let cursor = book.opening.date; cursor < asOfYmd; cursor = addCalendarDaysYmd(cursor, 1)) {
+      if (!reported.has(cursor)) missingDates.push(cursor)
+    }
+  }
 
   const emptyHorizonPair: HorizonPair = {
     unleaded: gradeHorizon(0, 0, 'unleaded'),
@@ -500,68 +503,53 @@ export function computeFuelExpectancy(
 
   const tomorrowYmd = addCalendarDaysYmd(asOfYmd, 1)
   const dayAfterYmd = addCalendarDaysYmd(asOfYmd, 2)
-  const tomorrowAvg = weekdayAverages[weekdayIndexFromYmd(tomorrowYmd)]
+  const horizonDates = [...missingDates, asOfYmd, tomorrowYmd, dayAfterYmd]
 
-  const tomorrowTypicalDemand = addPair(
-    remainingTodayTypical,
-    tomorrowAvg?.typical ?? { unleaded: 0, diesel: 0 }
-  )
-  const tomorrowBusyDemand = addPair(remainingTodayBusy, tomorrowAvg?.busy ?? { unleaded: 0, diesel: 0 })
+  const horizonId = (date: string): FuelHorizon['id'] => {
+    if (date === asOfYmd) return 'restOfToday'
+    if (date === tomorrowYmd) return 'tomorrow'
+    if (date === dayAfterYmd) return 'dayAfter'
+    return `unlogged:${date}`
+  }
+  const horizonLabel = (date: string): string => {
+    const name = WEEKDAY_NAMES[weekdayIndexFromYmd(date)]
+    if (date < asOfYmd) {
+      const sold = soldOn(date)
+      return sold.unleaded + sold.diesel > 0 ? `${name} (sales incomplete)` : `${name} (no sales logged)`
+    }
+    if (date === asOfYmd) return `Rest of ${name}`
+    if (date === tomorrowYmd) return `Through tomorrow (${name})`
+    return `Through ${name}`
+  }
 
-  const dayAfterTypicalDemand = demandBetween(
-    asOfYmd,
-    dayAfterYmd,
-    remainingTodayTypical,
-    weekdayAverages,
-    'typical'
-  )
-  const dayAfterBusyDemand = demandBetween(asOfYmd, dayAfterYmd, remainingTodayBusy, weekdayAverages, 'busy')
+  let typicalCumulative: FuelPair = { unleaded: 0, diesel: 0 }
+  let busyCumulative: FuelPair = { unleaded: 0, diesel: 0 }
+  const horizons: FuelHorizon[] = horizonDates.map((date) => {
+    typicalCumulative = addPair(typicalCumulative, stillToCome(date, 'typical'))
+    busyCumulative = addPair(busyCumulative, stillToCome(date, 'busy'))
+    return makeHorizon(horizonId(date), horizonLabel(date), date, typicalCumulative, busyCumulative)
+  })
 
-  const horizons: FuelHorizon[] = [
-    makeHorizon(
-      'restOfToday',
-      `Rest of ${WEEKDAY_NAMES[weekday]}`,
-      asOfYmd,
-      remainingTodayTypical,
-      remainingTodayBusy
-    ),
-    makeHorizon('tomorrow', `Through tomorrow (${WEEKDAY_NAMES[weekdayIndexFromYmd(tomorrowYmd)]})`, tomorrowYmd, tomorrowTypicalDemand, tomorrowBusyDemand),
-    makeHorizon(
-      'dayAfter',
-      `Through ${WEEKDAY_NAMES[weekdayIndexFromYmd(dayAfterYmd)]}`,
-      dayAfterYmd,
-      dayAfterTypicalDemand,
-      dayAfterBusyDemand
-    )
-  ]
+  const dailyDemand = (mode: 'typical' | 'busy', grade: FuelGrade) => (ymd: string) =>
+    weekdayAverages[weekdayIndexFromYmd(ymd)]?.[mode][grade] ?? 0
+
+  const coverFor = (usable: number, grade: FuelGrade, mode: 'typical' | 'busy'): DaysOfCover => {
+    let fuel = usable
+    for (const date of missingDates) {
+      const demand = stillToCome(date, mode)[grade]
+      if (demand > fuel) return { days: 0, runsOutOn: date }
+      fuel = roundLitres(fuel - demand)
+    }
+    return projectCover(fuel, asOfYmd, stillToCome(asOfYmd, mode)[grade], dailyDemand(mode, grade))
+  }
 
   const daysOfCoverTypical = {
-    unleaded: projectCover(
-      book?.usable.unleaded ?? 0,
-      asOfYmd,
-      remainingTodayTypical.unleaded,
-      (ymd) => weekdayAverages[weekdayIndexFromYmd(ymd)]?.typical.unleaded ?? 0
-    ),
-    diesel: projectCover(
-      book?.usable.diesel ?? 0,
-      asOfYmd,
-      remainingTodayTypical.diesel,
-      (ymd) => weekdayAverages[weekdayIndexFromYmd(ymd)]?.typical.diesel ?? 0
-    )
+    unleaded: coverFor(book?.usable.unleaded ?? 0, 'unleaded', 'typical'),
+    diesel: coverFor(book?.usable.diesel ?? 0, 'diesel', 'typical')
   }
   const daysOfCoverBusy = {
-    unleaded: projectCover(
-      book?.usable.unleaded ?? 0,
-      asOfYmd,
-      remainingTodayBusy.unleaded,
-      (ymd) => weekdayAverages[weekdayIndexFromYmd(ymd)]?.busy.unleaded ?? 0
-    ),
-    diesel: projectCover(
-      book?.usable.diesel ?? 0,
-      asOfYmd,
-      remainingTodayBusy.diesel,
-      (ymd) => weekdayAverages[weekdayIndexFromYmd(ymd)]?.busy.diesel ?? 0
-    )
+    unleaded: coverFor(book?.usable.unleaded ?? 0, 'unleaded', 'busy'),
+    diesel: coverFor(book?.usable.diesel ?? 0, 'diesel', 'busy')
   }
 
   return {

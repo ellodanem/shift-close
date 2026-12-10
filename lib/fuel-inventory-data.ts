@@ -42,6 +42,18 @@ export type FuelBaseline = {
   fromDate: string | null
 }
 
+function missingReportInput(date: string): LedgerDayInput {
+  const blank = {
+    cstoreOpening: null,
+    delivered: null,
+    sold: null,
+    stick: null,
+    savedReading: null,
+    missingReport: true
+  }
+  return { date, unleaded: blank, diesel: { ...blank } }
+}
+
 function ledgerInputFor(
   date: string,
   snap: CstoreSnapshot,
@@ -202,10 +214,15 @@ export async function loadFuelExpectancy(options: {
     unleadedLitres: o.unleadedLitres,
     dieselLitres: o.dieselLitres
   }))
+  const firstReported = ledgerDates.find((d) => snapshots.has(d)) ?? null
   const ledger = buildLedger(
     ledgerDates
-      .filter((d) => snapshots.has(d))
-      .map((d) => ledgerInputFor(d, snapshots.get(d) as CstoreSnapshot, endOfDayReadingFor(d, savedOpenings)))
+      .filter((d) => snapshots.has(d) || (firstReported != null && d > firstReported))
+      .map((d) => {
+        const snap = snapshots.get(d)
+        if (!snap) return missingReportInput(d)
+        return ledgerInputFor(d, snap, endOfDayReadingFor(d, savedOpenings))
+      })
   )
 
   // Start the forecast from the newest end-of-day reading, not from an older opening plus invoices. A reading
@@ -234,7 +251,8 @@ export async function loadFuelExpectancy(options: {
 
   const computed = computeFuelExpectancy(
     { openings: bookOpenings, dips, deliveries, sales: saleRows },
-    asOfYmd
+    asOfYmd,
+    { reportedDates: [...snapshots.keys()] }
   )
 
   let cstoreCheck: CstoreTankCheckPayload = { days: [], suggestion: null }

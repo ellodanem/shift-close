@@ -60,6 +60,7 @@ export function FuelTankInventoryCard({ variant = 'bar', showUpdate = true }: { 
   }, [load])
 
   const rest = data?.horizons.find((h) => h.id === 'restOfToday')
+  const salesStillMissing = data?.horizons.some((h) => h.id.startsWith('unlogged:')) ?? false
   const todayLabel = data ? `${data.weekdayName} ${data.asOfDate}` : ''
   const levels = loading ? (
     <span className="text-gray-500">Loading tank levels…</span>
@@ -76,6 +77,7 @@ export function FuelTankInventoryCard({ variant = 'bar', showUpdate = true }: { 
         shortBy={rest?.typical.unleaded.shortBy ?? 0}
         todayLabel={todayLabel}
         known={Boolean(rest)}
+        salesStillMissing={salesStillMissing}
       />
       {variant === 'inline' ? <span className="text-gray-300" aria-hidden>·</span> : <span className="hidden text-gray-300 sm:inline" aria-hidden>|</span>}
       <GradeStatus
@@ -85,6 +87,7 @@ export function FuelTankInventoryCard({ variant = 'bar', showUpdate = true }: { 
         shortBy={rest?.typical.diesel.shortBy ?? 0}
         todayLabel={todayLabel}
         known={Boolean(rest)}
+        salesStillMissing={salesStillMissing}
       />
     </>
   )
@@ -376,7 +379,8 @@ function GradeStatus({
   enough,
   shortBy,
   todayLabel,
-  known
+  known,
+  salesStillMissing
 }: {
   label: string
   onHand: number
@@ -384,6 +388,7 @@ function GradeStatus({
   shortBy: number
   todayLabel: string
   known: boolean
+  salesStillMissing: boolean
 }) {
   const status = !known
     ? null
@@ -392,9 +397,13 @@ function GradeStatus({
       : `Short ${formatLitres(shortBy)} L`
   const detail = !known
     ? undefined
-    : enough
-      ? `Enough for a typical ${todayLabel}`
-      : `Short ${formatLitres(shortBy)} L vs a typical ${todayLabel}`
+    : salesStillMissing
+      ? enough
+        ? `Enough through ${todayLabel}. Earlier sales are not logged yet.`
+        : `Short ${formatLitres(shortBy)} L through ${todayLabel}. Earlier sales are not logged yet.`
+      : enough
+        ? `Enough for a typical ${todayLabel}`
+        : `Short ${formatLitres(shortBy)} L vs a typical ${todayLabel}`
 
   return (
     <span className="inline-flex items-center gap-1.5" title={detail}>

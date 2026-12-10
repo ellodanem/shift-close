@@ -51,6 +51,8 @@ export type LedgerGradeInput = {
   stick: number | null
   /** The reading saved here for the end of the day (the opening saved for the next morning). */
   savedReading: number | null
+  /** True when this day has no Cstore report, so sold and delivered are unknown. */
+  missingReport?: boolean
 }
 
 export type LedgerDayInput = {
@@ -78,6 +80,8 @@ export type LedgerGradeRow = {
   inProgress?: boolean
   /** Today only: the morning the opening reading is from, when it is older than today (this morning's was not entered). */
   openFrom?: string
+  /** The Cstore report for this day has not come in. Sold and delivered are unknown, not zero. */
+  missingReport?: boolean
 }
 
 export type LedgerDay = {
@@ -150,11 +154,24 @@ function buildGrade(
     const variance: number | null = reading != null && book != null ? reading - book : null
     const seen: number | null = reading != null && open != null ? reading - open + sold : null
 
+    const missingReport = input.missingReport === true
     let status: LedgerStatus = 'ok'
-    if (reading == null || open == null) status = 'missing'
+    if (missingReport || reading == null || open == null) status = 'missing'
     else if (variance != null && Math.abs(variance) > LEDGER_LOOK_AT_L) status = 'check'
 
-    rows.push({ open, openCarried, delivered, sold, book, reading, variance, status, seen, message: '' })
+    rows.push({
+      open,
+      openCarried,
+      delivered,
+      sold,
+      book,
+      reading,
+      variance,
+      status,
+      seen,
+      message: '',
+      ...(missingReport ? { missingReport: true } : {})
+    })
 
     prevDate = day.date
     prevReading = reading
@@ -187,6 +204,10 @@ function buildGrade(
 
   rows.forEach((r, idx) => {
     if (r.message) return
+    if (r.missingReport) {
+      r.message = "No Cstore report for this day, so the sales and the next morning's reading are not in yet."
+      return
+    }
     const date = days[idx].date
     if (r.open == null && r.reading != null) {
       r.message = 'There is no starting level for this day, so it cannot be checked.'
@@ -323,13 +344,18 @@ export function ledgerAttention(rows: LedgerDay[], lastDate: string, days = 7): 
             .join(', ') + '.'
       })
     } else if (missing.length > 0) {
+      const noReport = missing.some((g) => day[g].missingReport)
       out.push({
         date: day.date,
         status: 'missing',
-        title: `${monthDayLabel(day.date)}: morning reading not entered`,
-        detail: `The reading for ${monthDayLabel(addCalendarDaysYmd(day.date, 1))} is missing for ${missing
-          .map((g) => GRADE_LABEL[g])
-          .join(' and ')}.`
+        title: noReport
+          ? `${monthDayLabel(day.date)}: no Cstore report`
+          : `${monthDayLabel(day.date)}: morning reading not entered`,
+        detail: noReport
+          ? `Sales for ${monthDayLabel(day.date)} are not in the book yet.`
+          : `The reading for ${monthDayLabel(addCalendarDaysYmd(day.date, 1))} is missing for ${missing
+              .map((g) => GRADE_LABEL[g])
+              .join(' and ')}.`
       })
     }
   }
