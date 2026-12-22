@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/harvest-agent/sync
- * Queue the four harvest jobs for the current St. Lucia month.
+ * Queue a month sync, or a Fuel-only sync when kind is "fuel".
  */
 export async function POST(request: NextRequest) {
   if (!(await requireHarvestSettings(request))) {
@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}))
     const year = typeof body.year === 'number' ? body.year : undefined
     const month = typeof body.month === 'number' ? body.month : undefined
-    const run = await createHarvestSyncRun({ year, month })
+    const kind = typeof body.kind === 'string' ? body.kind : undefined
+    const run = await createHarvestSyncRun({ year, month, kind })
     const view = await getHarvestSyncView()
     return NextResponse.json({ ...view, run })
   } catch (error) {

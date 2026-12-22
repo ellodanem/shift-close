@@ -15,8 +15,7 @@ Tests: `npm run test:fuel-ledger`.
   the forecast off. A missing reading carries the book forward instead of resetting it.
 - **Today strip** on each card: Opening, + Delivered, - Sold, = Running.
 - The old "Cstore tank check" is kept, collapsed, as "Cstore stick against saved readings".
-
-No database changes and no harvest agent changes.
+- **Quick sync** on Fuel expectancy queues fuel invoices and Cstore day reports. It skips LPG, vendor invoices, and customer accounts. Harvest agent 0.2.19 also pulls the sales log in that same run.
 
 ## Revert
 

@@ -13,6 +13,7 @@ type SyncStep = {
 
 type SyncRun = {
   id: string
+  kind?: string
   label: string
   status: string
   finishedAt: string | null
@@ -170,14 +171,14 @@ export default function HarvestSyncControl() {
     }
   }, [open])
 
-  const startSync = async (year: number, month: number) => {
+  const startSync = async (year: number, month: number, kind?: 'fuel') => {
     setStarting(true)
     setError(null)
     try {
       const res = await fetch('/api/harvest-agent/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ year, month })
+        body: JSON.stringify(kind === 'fuel' ? { kind: 'fuel' } : { year, month })
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok && res.status !== 409) throw new Error(data.error || 'Failed to start sync')
@@ -252,6 +253,15 @@ export default function HarvestSyncControl() {
           {error ? <p className="px-2 pb-1 text-xs text-red-300">{error}</p> : null}
           {current && previous ? (
             <>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={blocked}
+                onClick={() => void startSync(current.year, current.month, 'fuel')}
+                className="block w-full rounded px-2 py-1.5 text-left text-sm text-slate-100 hover:bg-slate-700 disabled:cursor-not-allowed disabled:text-slate-500 disabled:hover:bg-transparent"
+              >
+                Fuel
+              </button>
               <button
                 type="button"
                 role="menuitem"

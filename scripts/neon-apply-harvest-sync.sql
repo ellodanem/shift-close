@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS "harvest_sync_steps" (
 
 CREATE INDEX IF NOT EXISTS "harvest_sync_runs_status_created_at_idx" ON "harvest_sync_runs"("status", "created_at");
 
+ALTER TABLE "harvest_sync_runs" ADD COLUMN IF NOT EXISTS "kind" TEXT NOT NULL DEFAULT 'month';
+
 CREATE UNIQUE INDEX IF NOT EXISTS "harvest_sync_steps_run_id_position_key" ON "harvest_sync_steps"("run_id", "position");
 
 CREATE UNIQUE INDEX IF NOT EXISTS "harvest_sync_steps_run_id_task_key_key" ON "harvest_sync_steps"("run_id", "task_key");

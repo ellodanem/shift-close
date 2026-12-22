@@ -14,6 +14,7 @@ This is **not** the ZKTeco attendance agent in `agent/`. It runs on a dedicated 
 | `vendor_invoices` | Manual or CLI | Scrapes Grocery → Purchases → Invoices, then prepares uncashed checks from By Check/EFT |
 | `fuel_invoices` | Manual or CLI | Scrapes Gas → Delivery (unpaid only), reads B.O.L via Edit, adds **Fuel** invoices with Regular/Diesel litres |
 | `lpg_invoices` | Manual or CLI | Scrapes Grocery → Purchases → **Rubis West Indies**, adds **LPG** invoices |
+| Fuel sync | App **Quick sync** on Fuel expectancy | Fuel invoices and Cstore day reports; 0.2.19 also reads the Sales Log |
 
 Vendor invoices have no export. The agent selects a vendor and the month from Sync (current month, or the previous month when that is selected), reads the table (including pagination), and posts rows to Shift Close. Purchases outside that month, or that belong to another vendor on the same list, are left out. If Cstore's purchase dates are not limited to that month, the job stops instead of importing the list on screen. Existing invoices (same vendor, number, date, and amount) are skipped. A pending invoice stored under the wrong vendor is moved when the correct vendor is harvested. An invoice already marked paid on that date is left paid. If a vendor reuses an invoice number, a letter is appended (`2062886A`) and that mapping is included in the harvest summary email. VAT-registered vendors in Shift Close split the Cstore amount using the global VAT rate; new Cstore-only vendors are created with VAT off.
 

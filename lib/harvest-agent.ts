@@ -98,6 +98,9 @@ export async function ensureHarvestSchema() {
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS "harvest_sync_runs_status_created_at_idx" ON "harvest_sync_runs"("status", "created_at")`
   )
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "harvest_sync_runs" ADD COLUMN IF NOT EXISTS "kind" TEXT NOT NULL DEFAULT 'month'`
+  )
   await prisma.$executeRawUnsafe(`
     CREATE UNIQUE INDEX IF NOT EXISTS "harvest_sync_runs_one_active_idx"
     ON "harvest_sync_runs" ((1))

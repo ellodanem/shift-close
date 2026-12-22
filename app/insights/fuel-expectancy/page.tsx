@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '@/app/components/AuthContext'
+import FuelQuickSync from '@/app/components/FuelQuickSync'
 import { TankReadingControls } from '@/app/fuel-payments/components/FuelTankInventoryCard'
 import { addCalendarDaysYmd, businessTodayYmd, formatDateOnlyForDisplay } from '@/lib/datetime-policy'
 import {
@@ -98,8 +99,8 @@ export default function FuelExpectancyPage() {
     ]
   }, [data])
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true)
     try {
       const res = await fetch('/api/insights/fuel-expectancy', { cache: 'no-store' })
       if (!res.ok) {
@@ -115,6 +116,10 @@ export default function FuelExpectancyPage() {
       setLoading(false)
     }
   }, [])
+
+  const reloadAfterSync = useCallback(() => {
+    void load({ silent: true })
+  }, [load])
 
   useEffect(() => {
     void load()
@@ -143,7 +148,10 @@ export default function FuelExpectancyPage() {
           ) : null}
         </div>
 
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Fuel expectancy</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Fuel expectancy</h1>
+          <FuelQuickSync onSynced={reloadAfterSync} />
+        </div>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-gray-600">
           On-hand litres start from the newest tank reading (the Cstore stick, or a reading saved
           here), plus Fuel invoice volumes, minus shift-close sales, from that morning forward.

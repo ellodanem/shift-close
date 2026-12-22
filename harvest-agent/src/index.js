@@ -1056,6 +1056,7 @@ async function runSyncJob(taskKey, month) {
   if (taskKey === 'fuel_invoices') return runFuelInvoicesCycle('sync', options)
   if (taskKey === 'lpg_invoices') return runLpgSyncJob(options)
   if (taskKey === 'cstore_day_reports') return runCstoreDayReportsSyncJob(month)
+  if (taskKey === 'cstore_sales_log') return runCstoreSalesLogCycle('sync', { owned: true })
   return { ok: false, message: `Unknown sync step ${taskKey}` }
 }
 

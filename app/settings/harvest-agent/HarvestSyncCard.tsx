@@ -11,6 +11,7 @@ type SyncStep = {
 
 type SyncRun = {
   id: string
+  kind?: string
   label: string
   status: string
   steps: SyncStep[]
@@ -69,7 +70,8 @@ const READY_STEPS: SyncStep[] = [
   { taskKey: 'fuel_invoices', label: 'Fuel invoices', status: 'waiting', message: null },
   { taskKey: 'lpg_invoices', label: 'LPG invoices', status: 'waiting', message: null },
   { taskKey: 'vendor_invoices', label: 'Vendor invoices', status: 'waiting', message: null },
-  { taskKey: 'customer_accounts', label: 'Customer accounts', status: 'waiting', message: null }
+  { taskKey: 'customer_accounts', label: 'Customer accounts', status: 'waiting', message: null },
+  { taskKey: 'cstore_day_reports', label: 'Cstore day reports', status: 'waiting', message: null }
 ]
 
 export default function HarvestSyncCard() {
@@ -105,11 +107,15 @@ export default function HarvestSyncCard() {
     return () => clearInterval(timer)
   }, [runId, runStatus, load])
 
-  const startSync = async () => {
+  const startSync = async (kind?: 'fuel') => {
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch('/api/harvest-agent/sync', { method: 'POST' })
+      const res = await fetch('/api/harvest-agent/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(kind === 'fuel' ? { kind: 'fuel' } : {})
+      })
       const data = await res.json().catch(() => ({}))
       if (!res.ok && res.status !== 409) throw new Error(data.error || 'Failed to start sync')
       if (data.month) setView(data)
@@ -144,14 +150,24 @@ export default function HarvestSyncCard() {
           <h2 className="text-lg font-semibold text-gray-900">Sync {monthLabel}</h2>
           <p className="text-sm text-gray-500 mt-1">Harvest agent on the Windows VM</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void startSync()}
-          disabled={blocked}
-          className="px-4 py-2 rounded-md text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-500"
-        >
-          {active || starting ? 'Syncing…' : `Sync ${monthLabel}`}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void startSync('fuel')}
+            disabled={blocked}
+            className="px-4 py-2 rounded-md text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-gray-500"
+          >
+            {active || starting ? 'Syncing…' : 'Sync Fuel'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void startSync()}
+            disabled={blocked}
+            className="px-4 py-2 rounded-md text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-500"
+          >
+            {active || starting ? 'Syncing…' : `Sync ${monthLabel}`}
+          </button>
+        </div>
       </div>
 
       {hint && <p className="text-sm text-gray-600 mb-4">{hint}</p>}

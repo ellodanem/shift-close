@@ -9,6 +9,9 @@ import {
 
 export { currentHarvestSyncMonth, harvestSyncMonthLabel, previousHarvestSyncMonth }
 
+export const HARVEST_SYNC_KIND_MONTH = 'month'
+export const HARVEST_SYNC_KIND_FUEL = 'fuel'
+
 export const HARVEST_SYNC_STEPS = [
   { taskKey: 'fuel_invoices', label: 'Fuel invoices' },
   { taskKey: 'lpg_invoices', label: 'LPG invoices' },
@@ -18,15 +21,76 @@ export const HARVEST_SYNC_STEPS = [
   { taskKey: 'cstore_day_reports', label: 'Cstore day reports' }
 ] as const
 
-export type HarvestSyncTaskKey = (typeof HARVEST_SYNC_STEPS)[number]['taskKey']
+/** Fuel expectancy only: deliveries, tank sticks, then today's litres. */
+export const HARVEST_FUEL_SYNC_STEPS = [
+  { taskKey: 'fuel_invoices', label: 'Fuel invoices' },
+  { taskKey: 'cstore_day_reports', label: 'Cstore day reports' },
+  { taskKey: 'cstore_sales_log', label: 'Cstore sales log' }
+] as const
+
+/** Sales log as a sync step landed in harvest agent 0.2.19. */
+export const HARVEST_FUEL_SALES_LOG_MIN_VERSION = '0.2.19'
+
+export type HarvestSyncKind = typeof HARVEST_SYNC_KIND_MONTH | typeof HARVEST_SYNC_KIND_FUEL
+export type HarvestSyncTaskKey =
+  | (typeof HARVEST_SYNC_STEPS)[number]['taskKey']
+  | (typeof HARVEST_FUEL_SYNC_STEPS)[number]['taskKey']
 
 /** Claim polls only refresh the agent heartbeat this often (presence goes stale after 16h). */
 const CLAIM_HEARTBEAT_REFRESH_MS = 10 * 60 * 1000
 
-const TASK_KEYS = new Set<string>(HARVEST_SYNC_STEPS.map((step) => step.taskKey))
+const TASK_KEYS = new Set<string>([
+  ...HARVEST_SYNC_STEPS.map((step) => step.taskKey),
+  ...HARVEST_FUEL_SYNC_STEPS.map((step) => step.taskKey)
+])
 
 export function isHarvestSyncTaskKey(value: string): value is HarvestSyncTaskKey {
   return TASK_KEYS.has(value)
+}
+
+export function isHarvestSyncKind(value: string): value is HarvestSyncKind {
+  return value === HARVEST_SYNC_KIND_MONTH || value === HARVEST_SYNC_KIND_FUEL
+}
+
+export function harvestAgentVersionAtLeast(
+  version: string | null | undefined,
+  minimum: string
+): boolean {
+  const parse = (value: string) =>
+    value
+      .trim()
+      .split('.')
+      .map((part) => Number.parseInt(part, 10) || 0)
+  const current = parse(version || '0')
+  const needed = parse(minimum)
+  for (let i = 0; i < 3; i++) {
+    const left = current[i] || 0
+    const right = needed[i] || 0
+    if (left > right) return true
+    if (left < right) return false
+  }
+  return true
+}
+
+export function harvestFuelSyncSteps(agentVersions: Array<string | null | undefined>) {
+  const salesLog = agentVersions.some((version) =>
+    harvestAgentVersionAtLeast(version, HARVEST_FUEL_SALES_LOG_MIN_VERSION)
+  )
+  return salesLog
+    ? HARVEST_FUEL_SYNC_STEPS
+    : HARVEST_FUEL_SYNC_STEPS.filter((step) => step.taskKey !== 'cstore_sales_log')
+}
+
+export function harvestSyncStepsForKind(
+  kind: HarvestSyncKind,
+  agentVersions: Array<string | null | undefined> = []
+) {
+  return kind === HARVEST_SYNC_KIND_FUEL ? harvestFuelSyncSteps(agentVersions) : HARVEST_SYNC_STEPS
+}
+
+export function harvestSyncRunLabel(kind: string, year: number, month: number): string {
+  if (kind === HARVEST_SYNC_KIND_FUEL) return 'Fuel'
+  return harvestSyncMonthLabel(year, month)
 }
 
 export class HarvestSyncActiveError extends Error {
@@ -50,6 +114,7 @@ type RunRow = {
   id: string
   year: number
   month: number
+  kind: string
   status: string
   claimedAt: Date | null
   finishedAt: Date | null
@@ -60,15 +125,21 @@ type RunRow = {
 const runInclude = { steps: { orderBy: { position: 'asc' as const } } }
 
 function stepLabel(taskKey: string): string {
-  return HARVEST_SYNC_STEPS.find((step) => step.taskKey === taskKey)?.label ?? taskKey
+  return (
+    HARVEST_SYNC_STEPS.find((step) => step.taskKey === taskKey)?.label ??
+    HARVEST_FUEL_SYNC_STEPS.find((step) => step.taskKey === taskKey)?.label ??
+    taskKey
+  )
 }
 
 export function serializeHarvestSyncRun(run: RunRow) {
+  const kind = isHarvestSyncKind(run.kind) ? run.kind : HARVEST_SYNC_KIND_MONTH
   return {
     id: run.id,
     year: run.year,
     month: run.month,
-    label: harvestSyncMonthLabel(run.year, run.month),
+    kind,
+    label: harvestSyncRunLabel(kind, run.year, run.month),
     status: run.status,
     claimedAt: run.claimedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,
@@ -94,17 +165,35 @@ function trimMessage(message: string | null | undefined): string | null {
   return trimmed.slice(0, 2000)
 }
 
-export async function createHarvestSyncRun(input?: { year?: number; month?: number }) {
+export async function createHarvestSyncRun(input?: {
+  year?: number
+  month?: number
+  kind?: string
+}) {
   await ensureHarvestSchema()
   const current = currentHarvestSyncMonth()
-  const year = input?.year ?? current.year
-  const month = input?.month ?? current.month
+  const kind = input?.kind === HARVEST_SYNC_KIND_FUEL ? HARVEST_SYNC_KIND_FUEL : HARVEST_SYNC_KIND_MONTH
+  const year = kind === HARVEST_SYNC_KIND_FUEL ? current.year : (input?.year ?? current.year)
+  const month = kind === HARVEST_SYNC_KIND_FUEL ? current.month : (input?.month ?? current.month)
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {
     throw new Error('Year is out of range')
   }
   if (!Number.isInteger(month) || month < 1 || month > 12) {
     throw new Error('Month is out of range')
   }
+  const agentVersions =
+    kind === HARVEST_SYNC_KIND_FUEL
+      ? (
+          await prisma.harvestAgent.findMany({
+            select: { version: true, lastHeartbeatAt: true, paused: true }
+          })
+        )
+          .filter(
+            (agent) => harvestPresence(agent.lastHeartbeatAt) === 'online' && !agent.paused
+          )
+          .map((agent) => agent.version)
+      : []
+  const steps = harvestSyncStepsForKind(kind, agentVersions)
 
   try {
     const run = await prisma.$transaction(async (tx) => {
@@ -116,9 +205,10 @@ export async function createHarvestSyncRun(input?: { year?: number; month?: numb
         data: {
           year,
           month,
+          kind,
           status: 'pending',
           steps: {
-            create: HARVEST_SYNC_STEPS.map((step, position) => ({
+            create: steps.map((step, position) => ({
               position,
               taskKey: step.taskKey,
               status: 'waiting'

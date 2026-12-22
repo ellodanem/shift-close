@@ -1598,6 +1598,7 @@ model HarvestSyncRun {
   id         String    @id @default(cuid())
   year       Int
   month      Int
+  kind       String    @default("month") // month | fuel
   status     String // pending | running | pass | fail | paused
   agentId    String?   @map("agent_id")
   claimedAt  DateTime? @map("claimed_at")
