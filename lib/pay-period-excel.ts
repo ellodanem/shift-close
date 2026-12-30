@@ -122,10 +122,11 @@ export function buildPayPeriodTimeListAoA(data: PayPeriodExcelData): (string | n
 
 /** Excel column width that fits the longest value, with a little padding. */
 export function excelColumnWidthForValues(values: Array<string | number | null | undefined>): number {
-  const longest = values.reduce((maxLen, value) => {
+  let longest = 0
+  for (const value of values) {
     const text = value == null ? '' : String(value)
-    return Math.max(maxLen, text.length)
-  }, 0)
+    if (text.length > longest) longest = text.length
+  }
   return Math.min(80, Math.max(12, longest + 2))
 }
 
