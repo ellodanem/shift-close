@@ -8,7 +8,13 @@ import {
   payPeriodCycleNumber,
   splitPayPeriodHours
 } from '../lib/pay-cycle'
-import { buildPayPeriodTimeListAoA, buildPayPeriodWorksheetAoA } from '../lib/pay-period-excel'
+import * as XLSX from 'xlsx'
+import {
+  buildPayPeriodTimeListAoA,
+  buildPayPeriodWorksheetAoA,
+  excelColumnWidthForValues,
+  payPeriodExcelWorkbook
+} from '../lib/pay-period-excel'
 
 describe('pay cycle hours split', () => {
   it('numbers a September 1–15 period as cycle 17', () => {
@@ -94,5 +100,42 @@ describe('pay cycle hours split', () => {
     const timeList = buildPayPeriodTimeListAoA(data)
     assert.deepEqual(timeList[4], ['STAFFNO', 'STAFFNAME', 'BSC', 'OTH', 'CYCLE'])
     assert.deepEqual(timeList[5], ['289864', 'Althea Frank', 86.67, 3.33, 'Semi-monthly'])
+  })
+
+  it('widens column A so staff names are fully visible', () => {
+    const data = {
+      startDate: '2026-12-15',
+      endDate: '2026-12-29',
+      reportDate: '2026-12-29',
+      entityName: 'Total Auto Service Station',
+      rows: [
+        {
+          staffId: '1',
+          staffName: 'Althea Frank',
+          transTtl: 82.89,
+          vacation: '',
+          shortage: 0
+        },
+        {
+          staffId: '2',
+          staffName: 'Christopher Alexander-James',
+          transTtl: 80,
+          vacation: '',
+          shortage: 0
+        }
+      ]
+    }
+    const wb = payPeriodExcelWorkbook(data)
+    const ws = wb.Sheets['Pay Period']
+    assert.ok(ws)
+    const width = ws['!cols']?.[0]?.wch ?? 0
+    assert.ok(width >= 'Christopher Alexander-James'.length)
+    assert.ok(width >= 'Total Auto Service Station'.length)
+    assert.equal(width, excelColumnWidthForValues(buildPayPeriodWorksheetAoA(data).map((row) => row[0] ?? '')))
+
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })
+    const roundTrip = XLSX.read(buf, { type: 'buffer', cellStyles: true })
+    const writtenWidth = roundTrip.Sheets['Pay Period']?.['!cols']?.[0]?.wch ?? 0
+    assert.ok(writtenWidth >= 'Christopher Alexander-James'.length)
   })
 })

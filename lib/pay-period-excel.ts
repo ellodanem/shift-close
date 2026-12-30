@@ -120,8 +120,23 @@ export function buildPayPeriodTimeListAoA(data: PayPeriodExcelData): (string | n
   ]
 }
 
+/** Excel column width that fits the longest value, with a little padding. */
+export function excelColumnWidthForValues(values: Array<string | number | null | undefined>): number {
+  const longest = values.reduce((maxLen, value) => {
+    const text = value == null ? '' : String(value)
+    return Math.max(maxLen, text.length)
+  }, 0)
+  return Math.min(80, Math.max(12, longest + 2))
+}
+
+function applyPayPeriodNameColumnWidth(ws: XLSX.WorkSheet, aoa: (string | number)[][]) {
+  ws['!cols'] = [{ wch: excelColumnWidthForValues(aoa.map((row) => row[0] ?? '')) }]
+}
+
 export function payPeriodExcelWorkbook(data: PayPeriodExcelData) {
-  const ws = XLSX.utils.aoa_to_sheet(buildPayPeriodWorksheetAoA(data))
+  const aoa = buildPayPeriodWorksheetAoA(data)
+  const ws = XLSX.utils.aoa_to_sheet(aoa)
+  applyPayPeriodNameColumnWidth(ws, aoa)
   const timeList = XLSX.utils.aoa_to_sheet(buildPayPeriodTimeListAoA(data))
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Pay Period')
