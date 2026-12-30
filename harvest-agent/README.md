@@ -15,6 +15,9 @@ This is **not** the ZKTeco attendance agent in `agent/`. It runs on a dedicated 
 | `fuel_invoices` | Manual or CLI | Scrapes Gas → Delivery (unpaid only), reads B.O.L via Edit, adds **Fuel** invoices with Regular/Diesel litres |
 | `lpg_invoices` | Manual or CLI | Scrapes Grocery → Purchases → **Rubis West Indies**, adds **LPG** invoices |
 | Fuel sync | App **Quick sync** on Fuel expectancy | Fuel invoices and Cstore day reports; 0.2.19 also reads the Sales Log |
+| `shop_stock_snapshot` | 10:00 PM, retries 11:00 PM and midnight; 7:00 AM flags a miss | Saves the Cstore Item inventory count |
+| `shop_stock_sales` | Same shop-stock times | Saves Item Sales Summary for the day |
+| `shop_stock_receipts` | Same shop-stock times | Reads Retail by Item lines from grocery invoices |
 
 Vendor invoices have no export. The agent selects a vendor and the month from Sync (current month, or the previous month when that is selected), reads the table (including pagination), and posts rows to Shift Close. Purchases outside that month, or that belong to another vendor on the same list, are left out. If Cstore's purchase dates are not limited to that month, the job stops instead of importing the list on screen. Existing invoices (same vendor, number, date, and amount) are skipped. A pending invoice stored under the wrong vendor is moved when the correct vendor is harvested. An invoice already marked paid on that date is left paid. If a vendor reuses an invoice number, a letter is appended (`2062886A`) and that mapping is included in the harvest summary email. VAT-registered vendors in Shift Close split the Cstore amount using the global VAT rate; new Cstore-only vendors are created with VAT off.
 
@@ -94,6 +97,7 @@ All times use `timeZone` (default `America/St_Lucia`). Configure in the dashboar
 | Vendor invoices | Same as customer accounts |
 | Fuel invoices | Same; defaults to **current** month (unpaid gas deliveries) |
 | LPG invoices | Same; defaults to **previous** month (Rubis West Indies grocery) |
+| Shop stock | Fixed: 10:00 PM snapshot, retries at 11:00 PM and midnight, 7:00 AM sales/receipts and a missing-snapshot flag | Overnight retries still run during quiet hours |
 
 Examples: weekly **Tue at 16:00** current month; monthly **day 2 at 08:00** previous month. The agent process must stay running.
 

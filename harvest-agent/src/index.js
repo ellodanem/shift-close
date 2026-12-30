@@ -7,6 +7,10 @@
  *            node src/index.js --once --task=lpg_invoices --month=2026-08
  *            node src/index.js --once --task=cstore_day_reports [--date=2026-11-06]
  *            node src/index.js --once --task=cstore_sales_log
+ *            node src/index.js --once --task=shop_stock_snapshot [--date=2026-12-30]
+ *            node src/index.js --once --task=shop_stock_sales [--date=2026-12-30]
+ *            node src/index.js --once --task=shop_stock_receipts
+ *            node src/index.js --once --task=shop_stock
  */
 
 require('dotenv').config()
@@ -18,7 +22,8 @@ const { runVendorInvoices } = require('./vendorInvoices')
 const { runFuelDeliveries } = require('./fuelDeliveries')
 const { runCstoreDayReports, monthDates } = require('./cstoreDayReport')
 const { runCstoreSalesLog } = require('./cstoreSalesLog')
-const { sendHeartbeat, sendTask, sendCustomerCreditImport, sendVendorInvoiceImport, sendVendorCheckImport, sendFuelInvoiceImport, sendCstoreDayReportImport, sendCstoreSalesLogImport, fetchCstoreSaveEligibleDates, claimHarvestSync, reportHarvestSyncStep } = require('./shiftCloseClient')
+const { runShopStockSnapshot, runShopStockSales, runShopStockReceipts, addDays } = require('./shopStock')
+const { sendHeartbeat, sendTask, sendCustomerCreditImport, sendVendorInvoiceImport, sendVendorCheckImport, sendFuelInvoiceImport, sendCstoreDayReportImport, sendCstoreSalesLogImport, sendShopStockSnapshotImport, sendShopStockSalesImport, sendShopStockReceiptsImport, fetchShopStockStatus, fetchCstoreSaveEligibleDates, claimHarvestSync, reportHarvestSyncStep } = require('./shiftCloseClient')
 const { executeSyncRun } = require('./syncRunner')
 const { startSlotWatcher, startJobScheduleWatcher, zonedParts, monthForScope, nextKeepaliveLabel, describeCustomerSchedule, describeVendorSchedule, describeFuelSchedule, describeLpgSchedule, formatSlotHours } = require('./schedule')
 const { isPaused, pauseAgent, getPauseInfo } = require('./agentState')
@@ -49,6 +54,7 @@ let stopCustomerMonthly = null
 let stopVendorMonthly = null
 let stopFuelMonthly = null
 let stopLpgMonthly = null
+let stopShopStock = null
 let stopSyncPoll = null
 let running = false
 let syncExecuting = false
@@ -93,7 +99,7 @@ function scheduleSummaryLabel(config) {
   const vend = describeVendorSchedule(config.vendorInvoicesSchedule, config.timeZone)
   const fuel = describeFuelSchedule(config.fuelInvoicesSchedule, config.timeZone)
   const lpg = describeLpgSchedule(config.lpgInvoicesSchedule, config.timeZone)
-  return `${keep} · ${cust} · ${vend} · ${fuel} · ${lpg}`
+  return `${keep} · ${cust} · ${vend} · ${fuel} · ${lpg} · Shop stock 10:00 PM, 11:00 PM, midnight, 7:00 AM`
 }
 
 function createLoginHooks(config) {
@@ -355,6 +361,206 @@ async function runCstoreSalesLogCycle(reason, options = {}) {
   running = false
   if (status) status.jobRunning = false
   return result
+}
+
+function shopStockLog(message) {
+  console.log(`[Harvest] ${message}`)
+  if (activityLog) activityLog.add(message)
+}
+
+async function runShopStockSnapshotCycle(reason, options = {}) {
+  if (chromeBusy(options)) {
+    console.log(`[Harvest] Skip ${reason} — a job is already running`)
+    return
+  }
+  if (isPaused()) {
+    const info = getPauseInfo()
+    console.log(`[Harvest] Skip ${reason} — paused (${info?.reason || 'paused'})`)
+    if (activityLog) activityLog.add(`Skipped shop stock snapshot (${info?.message || 'paused'})`)
+    return
+  }
+
+  running = true
+  if (status) status.jobRunning = true
+  const config = loadConfig()
+  const startedAt = new Date()
+  console.log(`[Harvest] Starting shop_stock_snapshot (${reason})`)
+  if (activityLog) activityLog.add(`Shop stock snapshot started (${reason})`)
+
+  let result
+  try {
+    if (options.flagIfMissing) {
+      const date = options.date
+      const statusRow = await fetchShopStockStatus(config, date).catch(() => null)
+      if (statusRow && statusRow.harvestSnapshot) {
+        result = { ok: true, message: `Snapshot for ${date} is already saved` }
+      } else {
+        result = {
+          ok: false,
+          message: `No Item inventory snapshot was saved for ${date}. Last night's count cannot be rebuilt.`
+        }
+      }
+    } else {
+      result = await runShopStockSnapshot(config, {
+        date: options.date,
+        skipIfPresent: options.skipIfPresent !== false,
+        hasSnapshot: async (date) => {
+          const statusRow = await fetchShopStockStatus(config, date).catch(() => null)
+          return Boolean(statusRow && statusRow.harvestSnapshot)
+        },
+        onReport: async ({ businessDate, rows }) => {
+          const res = await sendShopStockSnapshotImport(config, {
+            businessDate,
+            rows,
+            skipIfPresent: options.skipIfPresent !== false,
+            fileName: 'Cstore Item inventory'
+          })
+          if (res.skipped) {
+            return { ok: true, skipped: true, message: res.message || `Snapshot for ${businessDate} is already saved` }
+          }
+          return {
+            ok: true,
+            message: `${res.itemCount || rows.length - 1} items saved for ${businessDate}`
+          }
+        },
+        log: shopStockLog,
+        hooks: createLoginHooks(config)
+      })
+    }
+  } catch (err) {
+    result = { ok: false, loginRequired: false, message: err.message || String(err) }
+  }
+
+  await recordJob(config, 'shop_stock_snapshot', startedAt, result, { reason, date: options.date || result?.businessDate || null })
+  running = false
+  if (status) status.jobRunning = false
+  return result
+}
+
+async function runShopStockSalesCycle(reason, options = {}) {
+  if (chromeBusy(options)) {
+    console.log(`[Harvest] Skip ${reason} — a job is already running`)
+    return
+  }
+  if (isPaused()) {
+    const info = getPauseInfo()
+    console.log(`[Harvest] Skip ${reason} — paused (${info?.reason || 'paused'})`)
+    if (activityLog) activityLog.add(`Skipped shop stock sales (${info?.message || 'paused'})`)
+    return
+  }
+
+  running = true
+  if (status) status.jobRunning = true
+  const config = loadConfig()
+  const startedAt = new Date()
+  console.log(`[Harvest] Starting shop_stock_sales (${reason})`)
+  if (activityLog) activityLog.add(`Shop stock sales started (${reason})`)
+
+  let result
+  try {
+    result = await runShopStockSales(config, {
+      ...(options.dates ? { dates: options.dates } : {}),
+      ...(options.date ? { date: options.date } : {}),
+      onReport: async ({ businessDate, fileBase64, fileName }) => {
+        const res = await sendShopStockSalesImport(config, { businessDate, fileBase64, fileName })
+        return {
+          ok: true,
+          message: `${res.itemCount || 0} items, ${res.totalSold || 0} sold`
+        }
+      },
+      log: shopStockLog,
+      hooks: createLoginHooks(config)
+    })
+  } catch (err) {
+    result = { ok: false, loginRequired: false, message: err.message || String(err) }
+  }
+
+  await recordJob(config, 'shop_stock_sales', startedAt, result, { reason })
+  running = false
+  if (status) status.jobRunning = false
+  return result
+}
+
+async function runShopStockReceiptsCycle(reason, options = {}) {
+  if (chromeBusy(options)) {
+    console.log(`[Harvest] Skip ${reason} — a job is already running`)
+    return
+  }
+  if (isPaused()) {
+    const info = getPauseInfo()
+    console.log(`[Harvest] Skip ${reason} — paused (${info?.reason || 'paused'})`)
+    if (activityLog) activityLog.add(`Skipped shop stock receipts (${info?.message || 'paused'})`)
+    return
+  }
+
+  running = true
+  if (status) status.jobRunning = true
+  const config = loadConfig()
+  const startedAt = new Date()
+  console.log(`[Harvest] Starting shop_stock_receipts (${reason})`)
+  if (activityLog) activityLog.add(`Shop stock receipts started (${reason})`)
+
+  let result
+  try {
+    result = await runShopStockReceipts(config, {
+      onReport: async ({ invoices }) => {
+        const res = await sendShopStockReceiptsImport(config, { invoices })
+        return {
+          ok: true,
+          saved: res.saved || 0,
+          message: `${res.saved || 0} item line(s) from ${invoices.length} invoice(s)`
+        }
+      },
+      log: shopStockLog,
+      hooks: createLoginHooks(config)
+    })
+  } catch (err) {
+    result = { ok: false, loginRequired: false, message: err.message || String(err) }
+  }
+
+  await recordJob(config, 'shop_stock_receipts', startedAt, result, { reason })
+  running = false
+  if (status) status.jobRunning = false
+  return result
+}
+
+async function runShopStockWindow(reason) {
+  const config = loadConfig()
+  const { ymd: today, hour } = zonedParts(config.timeZone || 'America/St_Lucia')
+  if (hour === 7) {
+    const yesterday = addDays(today, -1)
+    await runShopStockSnapshotCycle(`${reason}:morning`, { date: yesterday, flagIfMissing: true })
+    await runShopStockSalesCycle(`${reason}:morning`, { dates: [yesterday] })
+    await runShopStockReceiptsCycle(`${reason}:morning`)
+    return
+  }
+  const businessDate = hour === 0 ? addDays(today, -1) : today
+  await runShopStockSnapshotCycle(reason, { date: businessDate, skipIfPresent: true })
+  const salesDates = hour === 0 ? [businessDate, today] : [businessDate]
+  await runShopStockSalesCycle(reason, { dates: salesDates })
+  await runShopStockReceiptsCycle(reason)
+}
+
+function startShopStockWatcher(timeZone) {
+  const seen = new Set()
+  const hours = [0, 7, 22, 23]
+  const timer = setInterval(() => {
+    const parts = zonedParts(timeZone)
+    if (!hours.includes(parts.hour) || parts.minute > 20) return
+    const key = `${parts.ymd}-${String(parts.hour).padStart(2, '0')}`
+    if (seen.has(key)) return
+    if (chromeBusy() || isPaused()) return
+    seen.add(key)
+    runShopStockWindow(`shop-stock:${key}`).catch((err) => {
+      console.error('[Harvest] Shop stock error:', err)
+    })
+    if (seen.size > 20) {
+      const keep = [...seen].slice(-10)
+      seen.clear()
+      keep.forEach((k) => seen.add(k))
+    }
+  }, 30_000)
+  return () => clearInterval(timer)
 }
 
 async function runCstoreSignInCycle(reason) {
@@ -1098,6 +1304,9 @@ function startDashboard(config) {
     runLpgInvoices: runLpgInvoicesCycle,
     runCstoreDayReports: runCstoreDayReportsCycle,
     runCstoreSalesLog: runCstoreSalesLogCycle,
+    runShopStockSnapshot: runShopStockSnapshotCycle,
+    runShopStockSales: runShopStockSalesCycle,
+    runShopStockReceipts: runShopStockReceiptsCycle,
     onResume: () => {
       pauseNotified = false
       if (status) {
@@ -1232,6 +1441,8 @@ function start() {
     }
   })
 
+  stopShopStock = startShopStockWatcher(config.timeZone)
+
   stopLpgMonthly = startJobScheduleWatcher({
     timeZone: config.timeZone,
     getSchedule: () => loadConfig().lpgInvoicesSchedule,
@@ -1263,6 +1474,7 @@ function start() {
       `${describeVendorSchedule(config.vendorInvoicesSchedule, config.timeZone)}. ` +
       `${describeFuelSchedule(config.fuelInvoicesSchedule, config.timeZone)}. ` +
       `${describeLpgSchedule(config.lpgInvoicesSchedule, config.timeZone)}. ` +
+      `Shop stock: 10:00 PM, 11:00 PM, midnight, 7:00 AM. ` +
       `Use dashboard Schedule to change.`
   )
 }
@@ -1287,6 +1499,10 @@ function stop() {
   if (stopLpgMonthly) {
     stopLpgMonthly()
     stopLpgMonthly = null
+  }
+  if (stopShopStock) {
+    stopShopStock()
+    stopShopStock = null
   }
   if (stopSyncPoll) {
     clearInterval(stopSyncPoll)
@@ -1356,6 +1572,34 @@ async function runCliOnce() {
     return
   }
 
+  if (taskName === 'shop_stock_snapshot') {
+    const dateArg = process.argv.find((a) => a.startsWith('--date='))
+    const date = dateArg ? dateArg.slice('--date='.length).trim() : undefined
+    const result = await runShopStockSnapshotCycle('once', { date, skipIfPresent: false })
+    process.exit(result?.ok ? 0 : 1)
+    return
+  }
+
+  if (taskName === 'shop_stock_sales') {
+    const dateArg = process.argv.find((a) => a.startsWith('--date='))
+    const date = dateArg ? dateArg.slice('--date='.length).trim() : undefined
+    const result = await runShopStockSalesCycle('once', date ? { dates: [date] } : {})
+    process.exit(result?.ok ? 0 : 1)
+    return
+  }
+
+  if (taskName === 'shop_stock_receipts') {
+    const result = await runShopStockReceiptsCycle('once')
+    process.exit(result?.ok ? 0 : 1)
+    return
+  }
+
+  if (taskName === 'shop_stock') {
+    await runShopStockWindow('once')
+    process.exit(0)
+    return
+  }
+
   const keepResult = await runKeepaliveCycle('once')
   process.exit(keepResult?.ok ? 0 : 1)
 }
@@ -1380,6 +1624,9 @@ module.exports = {
   runCstoreSignInCycle,
   runCstoreDayReportsCycle,
   runCstoreSalesLogCycle,
+  runShopStockSnapshotCycle,
+  runShopStockSalesCycle,
+  runShopStockReceiptsCycle,
   runCustomerAccountsCycle,
   runVendorInvoicesCycle,
   runFuelInvoicesCycle,

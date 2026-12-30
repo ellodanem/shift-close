@@ -341,6 +341,48 @@ function createDashboardServer(config, activityLog, status, actions = {}) {
     res.json({ ok: true, started: true })
   })
 
+  app.post('/api/run-shop-stock-snapshot', async (req, res) => {
+    if (!actions.runShopStockSnapshot) {
+      return res.status(501).json({ ok: false, error: 'Not available' })
+    }
+    if (isPaused()) {
+      return res.status(423).json({ ok: false, error: getPauseInfo()?.message || 'Agent is paused' })
+    }
+    activityLog.add('Manual shop stock snapshot triggered')
+    actions.runShopStockSnapshot('manual-dashboard', { skipIfPresent: false }).catch((err) => {
+      activityLog.add(`Shop stock snapshot error: ${err.message}`)
+    })
+    res.json({ ok: true, started: true })
+  })
+
+  app.post('/api/run-shop-stock-sales', async (req, res) => {
+    if (!actions.runShopStockSales) {
+      return res.status(501).json({ ok: false, error: 'Not available' })
+    }
+    if (isPaused()) {
+      return res.status(423).json({ ok: false, error: getPauseInfo()?.message || 'Agent is paused' })
+    }
+    activityLog.add('Manual shop stock sales triggered')
+    actions.runShopStockSales('manual-dashboard', {}).catch((err) => {
+      activityLog.add(`Shop stock sales error: ${err.message}`)
+    })
+    res.json({ ok: true, started: true })
+  })
+
+  app.post('/api/run-shop-stock-receipts', async (req, res) => {
+    if (!actions.runShopStockReceipts) {
+      return res.status(501).json({ ok: false, error: 'Not available' })
+    }
+    if (isPaused()) {
+      return res.status(423).json({ ok: false, error: getPauseInfo()?.message || 'Agent is paused' })
+    }
+    activityLog.add('Manual shop stock receipts triggered')
+    actions.runShopStockReceipts('manual-dashboard', {}).catch((err) => {
+      activityLog.add(`Shop stock receipts error: ${err.message}`)
+    })
+    res.json({ ok: true, started: true })
+  })
+
   app.post('/api/run-cstore-sales-log', async (req, res) => {
     if (!actions.runCstoreSalesLog) {
       return res.status(501).json({ ok: false, error: 'Not available' })

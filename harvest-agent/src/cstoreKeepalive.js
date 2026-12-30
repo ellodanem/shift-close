@@ -43,7 +43,10 @@ async function pageLooksLoggedIn(page) {
     body.includes('customer account report') ||
     body.includes('manage purchases') ||
     body.includes("your store's delivery list") ||
-    body.includes('critical tasks')
+    body.includes('critical tasks') ||
+    body.includes('item inventory') ||
+    body.includes('item sales') ||
+    body.includes('retail purchase invoices')
   ) {
     return true
   }

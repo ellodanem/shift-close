@@ -559,6 +559,9 @@
       cstore_keepalive: 'Cstore keep-alive',
       cstore_day_reports: 'Cstore day reports',
       cstore_sales_log: 'Cstore sales log',
+      shop_stock_snapshot: 'Shop stock snapshot',
+      shop_stock_sales: 'Shop stock sales',
+      shop_stock_receipts: 'Shop stock receipts',
       customer_accounts: 'Customer accounts',
       vendor_invoices: 'Vendor invoices',
       fuel_invoices: 'Fuel invoices',
@@ -568,7 +571,7 @@
       return TASK_NAMES[key] || String(key || '').replace(/_/g, ' ')
     }
     function prettyMessage(msg) {
-      return String(msg || '').replace(/\b(cstore_keepalive|cstore_day_reports|cstore_sales_log|customer_accounts|vendor_invoices|fuel_invoices|lpg_invoices)\b/g, (k) => taskName(k))
+      return String(msg || '').replace(/\b(cstore_keepalive|cstore_day_reports|cstore_sales_log|shop_stock_snapshot|shop_stock_sales|shop_stock_receipts|customer_accounts|vendor_invoices|fuel_invoices|lpg_invoices)\b/g, (k) => taskName(k))
     }
     function severity(msg) {
       const m = String(msg || '').toLowerCase()
@@ -592,6 +595,9 @@
       { id: 'keepalive', name: 'Cstore keep-alive', icon: 'activity', taskKey: 'cstore_keepalive', kind: 'keepalive', run: '/api/run-keepalive', desc: 'Keeps the Cstore login alive.' },
       { id: 'dayreports', name: 'Cstore day reports', icon: 'calendar', taskKey: 'cstore_day_reports', kind: 'dayreports', run: '/api/run-cstore-day-reports', desc: 'Reads each finished day from Cstore.' },
       { id: 'saleslog', name: 'Cstore sales log', icon: 'droplet', taskKey: 'cstore_sales_log', kind: 'saleslog', run: '/api/run-cstore-sales-log', desc: 'Reads Gas → Reports → Sales Log for the fuel page. Does not change the day report.' },
+      { id: 'shopsnap', name: 'Shop stock snapshot', icon: 'calendar', taskKey: 'shop_stock_snapshot', kind: 'shopstock', run: '/api/run-shop-stock-snapshot', desc: 'Saves the Cstore Item inventory count. Nightly at 10:00 PM, with retries at 11:00 PM and midnight.' },
+      { id: 'shopsales', name: 'Shop stock sales', icon: 'file', taskKey: 'shop_stock_sales', kind: 'shopstock', run: '/api/run-shop-stock-sales', desc: 'Saves Item Sales Summary for the day.' },
+      { id: 'shoprecv', name: 'Shop stock receipts', icon: 'file', taskKey: 'shop_stock_receipts', kind: 'shopstock', run: '/api/run-shop-stock-receipts', desc: 'Reads invoice item lines from Retail by Item. Does not finish retailing.' },
       { id: 'cust', name: 'Customer accounts', icon: 'users', taskKey: 'customer_accounts', kind: 'scheduled', cfgKey: 'customerAccountsSchedule', defScope: 'previous', run: '/api/run-customer-accounts', desc: 'Harvests the full customer list for a month.' },
       { id: 'vend', name: 'Vendor invoices', icon: 'file', taskKey: 'vendor_invoices', kind: 'scheduled', cfgKey: 'vendorInvoicesSchedule', defScope: 'previous', vendor: true, run: '/api/run-vendor-invoices', desc: 'Harvests vendor invoices for a month.' },
       { id: 'fuel', name: 'Fuel invoices', icon: 'droplet', taskKey: 'fuel_invoices', kind: 'scheduled', cfgKey: 'fuelInvoicesSchedule', defScope: 'current', run: '/api/run-fuel-invoices', desc: 'Gas Delivery invoices that are still unpaid.' },
@@ -655,6 +661,7 @@
         return `At each keep-alive time · ${save}`
       }
       if (job.kind === 'saleslog') return 'At each keep-alive time, after the day reports'
+      if (job.kind === 'shopstock') return 'Daily at 10:00 PM, 11:00 PM, midnight, and 7:00 AM'
       const s = jobSchedule(job)
       return s.frequency === 'off' ? 'Off · runs only when you click Run now' : `${describeSchedule(s)} · ${scopeText(s)}`
     }

@@ -1,6 +1,6 @@
 {
   "name": "shift-close-harvest-agent",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "description": "Shift Close harvest agent — Cstore Pro keep-alive and report jobs",
   "author": {
     "name": "Ellodane Enterprises"
@@ -23,7 +23,7 @@
     "build": "node scripts/build-win.js",
     "install-task": "powershell -ExecutionPolicy Bypass -File scripts/install-scheduled-task.ps1",
     "postinstall": "npx playwright install chromium",
-    "test": "node --test src/vendorChecks.test.js src/syncRunner.test.js src/lpgRows.test.js src/vendorInvoiceRows.test.js src/cstoreDayReport.test.js src/cstoreDaySave.test.js"
+    "test": "node --test src/vendorChecks.test.js src/syncRunner.test.js src/lpgRows.test.js src/vendorInvoiceRows.test.js src/cstoreDayReport.test.js src/cstoreDaySave.test.js src/shopStockRows.test.js"
   },
   "engines": {
     "node": ">=20"

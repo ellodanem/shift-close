@@ -105,6 +105,32 @@ async function sendCstoreSalesLogImport(config, body) {
   })
 }
 
+async function sendShopStockSnapshotImport(config, body) {
+  return postJson(config, '/api/harvest-agent/import/shop-stock-snapshot', {
+    ...identity(config),
+    ...body
+  })
+}
+
+async function sendShopStockSalesImport(config, body) {
+  return postJson(config, '/api/harvest-agent/import/shop-stock-sales', {
+    ...identity(config),
+    ...body
+  })
+}
+
+async function sendShopStockReceiptsImport(config, body) {
+  return postJson(config, '/api/harvest-agent/import/shop-stock-receipts', {
+    ...identity(config),
+    ...body
+  })
+}
+
+async function fetchShopStockStatus(config, date) {
+  const qs = new URLSearchParams({ date })
+  return getJson(config, `/api/harvest-agent/shop-stock/status?${qs.toString()}`)
+}
+
 async function sendCstoreDayReportImport(config, body) {
   return postJson(config, '/api/harvest-agent/import/cstore-day-report', {
     ...identity(config),
@@ -156,6 +182,10 @@ module.exports = {
   sendFuelInvoiceImport,
   sendCstoreDayReportImport,
   sendCstoreSalesLogImport,
+  sendShopStockSnapshotImport,
+  sendShopStockSalesImport,
+  sendShopStockReceiptsImport,
+  fetchShopStockStatus,
   fetchCstoreSaveEligibleDates,
   fetchHarvestCustomers,
   addHarvestCustomers,

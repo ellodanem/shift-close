@@ -207,14 +207,12 @@ export async function listShopStockHome() {
   }
 }
 
-export async function saveInventorySnapshot(input: {
-  buffer: Buffer
+async function writeInventorySnapshot(input: {
+  parsed: ReturnType<typeof parseInventoryRows>
   fileName: string
   businessDate?: string
   kind?: string
 }) {
-  await ensureShopStockSchema()
-  const parsed = parseInventoryRows(readShopWorkbook(input.buffer))
   const businessDate = input.businessDate && isYmd(input.businessDate) ? input.businessDate : businessTodayYmd()
   const snapshot = await prisma.shopStockSnapshot.create({
     data: {
@@ -222,11 +220,11 @@ export async function saveInventorySnapshot(input: {
       takenAt: new Date(),
       kind: input.kind || 'manual',
       fileName: input.fileName,
-      itemCount: parsed.lines.length,
-      totalCount: parsed.totalCount,
-      totalCost: parsed.totalCost,
+      itemCount: input.parsed.lines.length,
+      totalCount: input.parsed.totalCount,
+      totalCost: input.parsed.totalCost,
       lines: {
-        create: parsed.lines.map((line) => ({
+        create: input.parsed.lines.map((line) => ({
           itemKey: line.itemKey,
           scanCode: line.scanCode,
           itemName: line.itemName,
@@ -242,6 +240,46 @@ export async function saveInventorySnapshot(input: {
     }
   })
   return snapshotSummary(snapshot)
+}
+
+export async function saveInventorySnapshot(input: {
+  buffer: Buffer
+  fileName: string
+  businessDate?: string
+  kind?: string
+}) {
+  await ensureShopStockSchema()
+  return writeInventorySnapshot({
+    parsed: parseInventoryRows(readShopWorkbook(input.buffer)),
+    fileName: input.fileName,
+    businessDate: input.businessDate,
+    kind: input.kind
+  })
+}
+
+export async function saveInventorySnapshotRows(input: {
+  rows: unknown[][]
+  fileName?: string
+  businessDate?: string
+  kind?: string
+}) {
+  await ensureShopStockSchema()
+  return writeInventorySnapshot({
+    parsed: parseInventoryRows(input.rows),
+    fileName: input.fileName || 'Cstore Item inventory',
+    businessDate: input.businessDate,
+    kind: input.kind || 'harvest'
+  })
+}
+
+export async function harvestSnapshotExists(businessDate: string) {
+  await ensureShopStockSchema()
+  if (!isYmd(businessDate)) return false
+  const row = await prisma.shopStockSnapshot.findFirst({
+    where: { businessDate, kind: 'harvest' },
+    select: { id: true }
+  })
+  return Boolean(row)
 }
 
 export async function loadSnapshot(id: string) {
@@ -288,9 +326,16 @@ export async function compareSavedSnapshots(fromId: string, toId: string) {
   }
 }
 
-export async function saveSalesBatch(input: { buffer: Buffer; fileName: string }) {
+export async function saveSalesBatch(input: { buffer: Buffer; fileName: string; expectDate?: string }) {
   await ensureShopStockSchema()
   const parsed = parseSalesRows(readShopWorkbook(input.buffer))
+  if (input.expectDate) {
+    if (parsed.fromDate !== input.expectDate || parsed.toDate !== input.expectDate) {
+      throw new Error(
+        `Item Sales Summary is for ${parsed.fromDate} to ${parsed.toDate}, not ${input.expectDate}.`
+      )
+    }
+  }
   await prisma.shopStockSalesBatch.deleteMany({
     where: { fromDate: parsed.fromDate, toDate: parsed.toDate }
   })
@@ -360,6 +405,60 @@ export async function saveReceipt(input: {
 export async function deleteReceipt(id: string) {
   await ensureShopStockSchema()
   await prisma.shopStockReceipt.delete({ where: { id } })
+}
+
+export type HarvestReceiptLine = {
+  scanCode?: string
+  itemName: string
+  quantity: number
+  unitCost?: number | null
+}
+
+export type HarvestReceiptInvoice = {
+  receivedOn: string
+  vendor?: string
+  invoiceNumber?: string
+  lines: HarvestReceiptLine[]
+}
+
+/** Replace the saved lines for each invoice so a later harvest can correct the same bill. */
+export async function saveHarvestReceipts(invoices: HarvestReceiptInvoice[]) {
+  await ensureShopStockSchema()
+  let saved = 0
+  let skipped = 0
+  for (const invoice of invoices) {
+    const receivedOn = String(invoice.receivedOn || '')
+    const vendor = String(invoice.vendor || '').trim()
+    const invoiceNumber = String(invoice.invoiceNumber || '').trim()
+    const lines = (invoice.lines || []).filter(
+      (line) => line.itemName && Number.isFinite(line.quantity) && line.quantity !== 0
+    )
+    if (!isYmd(receivedOn) || !invoiceNumber || lines.length === 0) {
+      skipped += 1
+      continue
+    }
+    await prisma.shopStockReceipt.deleteMany({
+      where: { receivedOn, vendor, invoiceNumber }
+    })
+    await prisma.shopStockReceipt.createMany({
+      data: lines.map((line) => {
+        const scanCode = String(line.scanCode || '').trim()
+        const itemName = line.itemName.trim()
+        return {
+          receivedOn,
+          vendor,
+          invoiceNumber,
+          scanCode,
+          itemName,
+          itemKey: itemKey(scanCode, itemName),
+          quantity: line.quantity,
+          unitCost: line.unitCost == null || !Number.isFinite(line.unitCost) ? null : line.unitCost
+        }
+      })
+    })
+    saved += lines.length
+  }
+  return { saved, skipped, invoices: invoices.length }
 }
 
 function eachYmd(from: string, to: string): string[] {

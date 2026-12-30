@@ -11,14 +11,17 @@ export type HarvestRerun = 'fuel' | 'month'
 export const HARVEST_DASHBOARD_JOBS: ReadonlyArray<{
   taskKey: string
   label: string
-  rerun: HarvestRerun
+  rerun: HarvestRerun | null
 }> = [
   { taskKey: 'fuel_invoices', label: 'Fuel invoices', rerun: 'fuel' },
   { taskKey: 'lpg_invoices', label: 'LPG invoices', rerun: 'month' },
   { taskKey: 'vendor_invoices', label: 'Vendor invoices', rerun: 'month' },
   { taskKey: 'customer_accounts', label: 'Customer accounts', rerun: 'month' },
   { taskKey: 'cstore_day_reports', label: 'Cstore day reports', rerun: 'fuel' },
-  { taskKey: 'cstore_sales_log', label: 'Cstore sales log', rerun: 'fuel' }
+  { taskKey: 'cstore_sales_log', label: 'Cstore sales log', rerun: 'fuel' },
+  { taskKey: 'shop_stock_snapshot', label: 'Shop stock snapshot', rerun: null },
+  { taskKey: 'shop_stock_sales', label: 'Shop stock sales', rerun: null },
+  { taskKey: 'shop_stock_receipts', label: 'Shop stock receipts', rerun: null }
 ]
 
 /** Keep-alive runs twice a day and would bury the real jobs. Session state is shown up top instead. */
@@ -67,7 +70,7 @@ export type HarvestSyncStepInput = {
 export type HarvestJobResult = {
   taskKey: string
   label: string
-  rerun: HarvestRerun
+  rerun: HarvestRerun | null
   status: 'pass' | 'fail' | 'running' | 'none'
   message: string | null
   finishedAt: string | null
