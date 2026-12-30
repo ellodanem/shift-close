@@ -6,6 +6,7 @@ const {
   parseSavedBannerDate,
   planSaves,
   shouldCopyPos,
+  canContinueAfterMiss,
   editPath
 } = require('./cstoreDaySave')
 
@@ -101,6 +102,25 @@ test('planSaves leaves no gap: an unfinished earlier day blocks later days', () 
   })
   assert.deepEqual(r.toSave, [])
   assert.equal(r.skipped.length, 2)
+})
+
+test('planSaves still plans a later day when an earlier hole is not the day before', () => {
+  const r = planSaves({
+    today: '2026-12-30',
+    max: 3,
+    windowDates: ['2026-12-29', '2026-12-28', '2026-12-27', '2026-12-26', '2026-12-25', '2026-12-24'],
+    unsavedDates: ['2026-12-25', '2026-12-28', '2026-12-29'],
+    savedDates: ['2026-12-24', '2026-12-26', '2026-12-27'],
+    eligibleDates: ['2026-12-25', '2026-12-28', '2026-12-29']
+  })
+  assert.deepEqual(r.toSave, ['2026-12-25', '2026-12-28', '2026-12-29'])
+})
+
+test('canContinueAfterMiss lets a later day run after a closed or already-started day', () => {
+  assert.equal(canContinueAfterMiss({ ok: true, saved: false, stop: false }), true)
+  assert.equal(canContinueAfterMiss({ ok: true, saved: true, stop: false }), true)
+  assert.equal(canContinueAfterMiss({ ok: false, saved: false, stop: true }), false)
+  assert.equal(canContinueAfterMiss({ ok: true, saved: false, stop: true }), false)
 })
 
 test('planSaves caps the number of days per run', () => {

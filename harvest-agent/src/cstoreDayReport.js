@@ -14,7 +14,7 @@ const fs = require('fs')
 const path = require('path')
 const { launchContext, ensureLoggedIn, waitForSession, isCstoreLoginUrl } = require('./cstoreKeepalive')
 const { zonedParts } = require('./schedule')
-const { planSaves, startAndSaveDay, editAndSaveDay } = require('./cstoreDaySave')
+const { planSaves, startAndSaveDay, editAndSaveDay, canContinueAfterMiss } = require('./cstoreDaySave')
 
 const PRINT_PATH = '/EmagineNETCOSM/Content/Daily/DailyReportGetPrintable.aspx'
 
@@ -104,6 +104,10 @@ async function autoSaveMissingDays({ page, origin, config, dates, days, today, o
       result = emptyPos.has(date)
         ? await editAndSaveDay(page, origin, date, { dryRun, log })
         : await startAndSaveDay(page, origin, date, { dryRun, log })
+      if (!emptyPos.has(date) && result && !result.saved && result.opened && result.opened !== date) {
+        log(`${date} is already started in Cstore (next unstarted day is ${result.opened}). Opening ${date} by date.`)
+        result = await editAndSaveDay(page, origin, date, { dryRun, log })
+      }
     } catch (err) {
       result = { ok: false, saved: false, stop: true, message: err.message || String(err) }
     }
@@ -125,7 +129,7 @@ async function autoSaveMissingDays({ page, origin, config, dates, days, today, o
       Object.assign(entry, { ok: result.ok !== false, saved: false, message: result.message })
     }
     log(`${date}: ${entry.message}`)
-    if (result.stop) break
+    if (!canContinueAfterMiss(result)) break
   }
 }
 

@@ -8,8 +8,9 @@
  *   - only days Cstore's printable report says are not saved, or were saved with $0 merchandise and fuel
  *     (the blue POS badges were never copied into the boxes). A finished saved day is never touched;
  *   - oldest day first, with no gap: each day's closing cash and checks carry into the next day;
- *   - new days use Cstore's "Start Day Report" page, which opens the next unstarted day, and stops when
- *     that day is not the one it wanted. Empty-POS days are reopened by date and saved again;
+ *   - new days use Cstore's "Start Day Report" page, which opens the next unstarted day. If that day was
+ *     already started, the agent reopens it by date. A closed day with blank POS is left unsaved and does
+ *     not block a later day whose previous day is already saved. Empty-POS days are reopened by date;
  *   - it copies POS badge values into empty boxes (grocery, fuel, fleet cards). It does not type Sales Tax,
  *     deposits, Credit card 2, or customer-account amounts — those stay for the manager.
  */
@@ -248,7 +249,8 @@ async function saveOpenDay(page, targetYmd, { dryRun = false, log = () => {}, wr
     return {
       ok: true,
       saved: false,
-      stop: true,
+      stop: false,
+      opened,
       message: wrongDay
         ? wrongDay(opened)
         : `Cstore opened ${opened}, not ${targetYmd}. Nothing saved`
@@ -271,7 +273,7 @@ async function saveOpenDay(page, targetYmd, { dryRun = false, log = () => {}, wr
     return {
       ok: true,
       saved: false,
-      stop: true,
+      stop: false,
       message: `The POS figures for ${targetYmd} are blank (${describeFigures(figures)}). Nothing saved`
     }
   }
@@ -318,8 +320,18 @@ async function withDialogs(page, fn) {
 }
 
 /**
+ * True when this day's miss should not block a later planned day. A started-but-unsaved closed day,
+ * or blank POS, can sit in the middle of the week after later days were already saved.
+ */
+function canContinueAfterMiss(result) {
+  if (!result || result.saved) return true
+  if (result.ok === false) return false
+  return result.stop !== true
+}
+
+/**
  * Open Cstore's "Start Day Report", check it is the wanted day, copy POS badges, and save (unless dryRun).
- * Returns { ok, saved, stop, message }. `stop` means do not try later days this run.
+ * Returns { ok, saved, stop, message, opened }. `stop` means do not try later days this run.
  */
 async function startAndSaveDay(page, origin, targetYmd, { dryRun = false, log = () => {} } = {}) {
   return withDialogs(page, async () => {
@@ -354,6 +366,7 @@ module.exports = {
   parseSavedBannerDate,
   planSaves,
   shouldCopyPos,
+  canContinueAfterMiss,
   startAndSaveDay,
   editAndSaveDay
 }
