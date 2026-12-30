@@ -284,14 +284,22 @@ export default function HarvestSyncControl() {
           ) : (
             <p className="px-2 py-1.5 text-sm text-slate-400">Loading…</p>
           )}
+          <Link
+            href="/harvest"
+            prefetch={false}
+            onClick={() => setOpen(false)}
+            className="mt-1 block rounded px-2 py-1.5 text-xs text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+          >
+            Harvest dashboard
+          </Link>
           {canManageSettings ? (
             <Link
               href="/settings/harvest-agent"
               prefetch={false}
               onClick={() => setOpen(false)}
-              className="mt-1 block rounded px-2 py-1.5 text-xs text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+              className="block rounded px-2 py-1.5 text-xs text-slate-400 hover:bg-slate-700 hover:text-slate-100"
             >
-              Harvest agent
+              Harvest agent settings
             </Link>
           ) : null}
         </div>

@@ -34,6 +34,7 @@
     "test:payroll-access": "tsx --test scripts/test-payroll-access.ts",
     "test:paye-certificate": "tsx --test scripts/test-paye-certificate.ts",
     "test:harvest-sync": "tsx --test scripts/test-harvest-sync.ts",
+    "test:harvest-dashboard": "tsx --test scripts/test-harvest-dashboard.ts",
     "test:job-letter": "tsx --test scripts/test-job-letter.ts",
     "test:email": "tsx --test scripts/test-email-defaults.ts",
     "test:shift-sales": "tsx --test scripts/test-shift-sales.ts",

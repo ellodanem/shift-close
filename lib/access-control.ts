@@ -108,11 +108,17 @@ export function isPublicPath(pathname: string): boolean {
     return true
   }
   // Harvest agent: no browser session; routes validate HARVEST_AGENT_SECRET / AGENT_SECRET.
-  // Keep status and the Sync button session-only. Every other /api/harvest-agent/* path is
-  // the Windows agent — a missing allowlist entry 401s here and looks like a secret mismatch.
+  // Keep status, the dashboard and the Sync button session-only. Every other /api/harvest-agent/*
+  // path is the Windows agent — a missing allowlist entry 401s here and looks like a secret mismatch.
   if (pathname.startsWith('/api/harvest-agent/')) {
     const rest = pathname.replace(/\/$/, '')
-    if (rest === '/api/harvest-agent/status' || rest === '/api/harvest-agent/sync') return false
+    if (
+      rest === '/api/harvest-agent/status' ||
+      rest === '/api/harvest-agent/sync' ||
+      rest === '/api/harvest-agent/dashboard'
+    ) {
+      return false
+    }
     return true
   }
   // Cron jobs validate CRON_SECRET inside the route (see route handler).
@@ -144,7 +150,13 @@ export function pathnameAllowedForRole(pathname: string, role: string): boolean 
 
   if (isFullAccessRole(role)) return true
 
-  if (pathname === '/api/harvest-agent/sync') return canUseHarvestSync(role)
+  if (
+    pathname === '/harvest' ||
+    pathname === '/api/harvest-agent/sync' ||
+    pathname === '/api/harvest-agent/dashboard'
+  ) {
+    return canUseHarvestSync(role)
+  }
 
   if (isAccountantRole(role)) {
     if (isAccountantBooksPath(pathname)) return true

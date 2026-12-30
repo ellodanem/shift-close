@@ -10,6 +10,7 @@ import {
 } from '@/lib/home-shortcuts'
 import {
   canAccessPayroll,
+  canUseHarvestSync,
   isOperationsManagerRole,
   isPathBlockedForOperationsManager,
   isPayrollFeaturePath,
@@ -70,7 +71,8 @@ const BASE_NAV_CONFIG: NavGroupConfig[] = [
     label: 'Operations',
     items: [
       { label: 'Shifts', href: '/shifts', permission: 'shifts' },
-      { label: 'End of Day', href: '/days', permission: 'days' }
+      { label: 'End of Day', href: '/days', permission: 'days' },
+      { label: 'Harvest', href: '/harvest', permission: 'operations.harvest' }
     ]
   },
   {
@@ -271,6 +273,7 @@ const HREF_SHORTCUT_OVERRIDES: Record<string, HomeShortcutId> = {
   '/settings/staff-roles': 'settings-staff-roles',
   '/settings/vendor-vat': 'settings-vendor-vat',
   '/settings/harvest-agent': 'settings-harvest-agent',
+  '/harvest': 'settings-harvest-agent',
   '/roster/staff-report': 'report-staff-roster',
   '/reports/fuel-comparison': 'report-fuel-comparison',
   '/reports/wet-stock': 'report-wet-stock',
@@ -345,6 +348,7 @@ export function navItemVisibleForRole(href: string, role: string): boolean {
   if (href === ATTENDANCE_VIEWER_PATH) return canAccessAttendanceViewer(role)
   if (href === ROSTER_MOBILE_PATH) return canAccessRosterMobile(role)
   if (href === SCANS_MOBILE_PATH) return canAccessScansMobile(role)
+  if (href === '/harvest') return canUseHarvestSync(role)
   if (r === 'admin' || r === 'manager') return true
   if (r === 'accountant') {
     return (
