@@ -1811,3 +1811,125 @@ model WetStockMonthNote {
   @@id([year, month])
   @@map("wet_stock_month_notes")
 }
+
+/// A saved Cstore Item inventory file. Current on-hand at takenAt.
+model ShopStockSnapshot {
+  id          String   @id @default(cuid())
+  /// Business date this snapshot stands for, YYYY-MM-DD.
+  businessDate String  @map("business_date")
+  takenAt     DateTime @map("taken_at")
+  /// scheduled | late | manual
+  kind        String   @default("manual")
+  fileName    String   @default("") @map("file_name")
+  itemCount   Int      @map("item_count")
+  totalCount  Float    @map("total_count")
+  totalCost   Float    @map("total_cost")
+  createdAt   DateTime @default(now()) @map("created_at")
+  lines       ShopStockSnapshotLine[]
+
+  @@index([businessDate, takenAt])
+  @@map("shop_stock_snapshots")
+}
+
+model ShopStockSnapshotLine {
+  id          String @id @default(cuid())
+  snapshotId  String @map("snapshot_id")
+  itemKey     String @map("item_key")
+  scanCode    String @map("scan_code")
+  itemName    String @map("item_name")
+  department  String @default("")
+  vendor      String @default("")
+  count       Float
+  unitCost    Float  @map("unit_cost")
+  price       Float
+  costValue   Float  @map("cost_value")
+  retailValue Float  @map("retail_value")
+  snapshot    ShopStockSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, itemKey])
+  @@index([itemKey])
+  @@map("shop_stock_snapshot_lines")
+}
+
+/// Item Sales Summary for one day or a date range.
+model ShopStockSalesBatch {
+  id         String   @id @default(cuid())
+  fromDate   String   @map("from_date")
+  toDate     String   @map("to_date")
+  fileName   String   @default("") @map("file_name")
+  itemCount  Int      @map("item_count")
+  totalSold  Float    @map("total_sold")
+  totalAmount Float   @map("total_amount")
+  importedAt DateTime @default(now()) @map("imported_at")
+  lines      ShopStockSalesLine[]
+
+  @@index([fromDate, toDate])
+  @@map("shop_stock_sales_batches")
+}
+
+model ShopStockSalesLine {
+  id         String @id @default(cuid())
+  batchId    String @map("batch_id")
+  itemKey    String @map("item_key")
+  scanCode   String @map("scan_code")
+  itemName   String @map("item_name")
+  department String @default("")
+  vendor     String @default("")
+  qtySold    Float  @map("qty_sold")
+  amountSold Float  @map("amount_sold")
+  cost       Float
+  unitCost   Float  @map("unit_cost")
+  batch      ShopStockSalesBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, itemKey])
+  @@index([itemKey])
+  @@map("shop_stock_sales_lines")
+}
+
+/// Goods received, from an invoice line entered by hand until invoice lines are harvested.
+model ShopStockReceipt {
+  id            String   @id @default(cuid())
+  receivedOn    String   @map("received_on")
+  vendor        String   @default("")
+  invoiceNumber String   @default("") @map("invoice_number")
+  itemKey       String   @map("item_key")
+  scanCode      String   @default("") @map("scan_code")
+  itemName      String   @map("item_name")
+  quantity      Float
+  unitCost      Float?   @map("unit_cost")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([receivedOn])
+  @@index([itemKey])
+  @@map("shop_stock_receipts")
+}
+
+/// A closed physical count. Baseline is the Cstore snapshot at the start.
+model ShopStockCountSession {
+  id                 String   @id @default(cuid())
+  countDate          String   @map("count_date")
+  status             String   @default("open") // open | closed
+  baselineSnapshotId String   @map("baseline_snapshot_id")
+  startedAt          DateTime @default(now()) @map("started_at")
+  closedAt           DateTime? @map("closed_at")
+  lines              ShopStockCountLine[]
+
+  @@index([countDate])
+  @@map("shop_stock_count_sessions")
+}
+
+model ShopStockCountLine {
+  id           String  @id @default(cuid())
+  sessionId    String  @map("session_id")
+  itemKey      String  @map("item_key")
+  scanCode     String  @map("scan_code")
+  itemName     String  @map("item_name")
+  department   String  @default("")
+  cstoreCount  Float   @map("cstore_count")
+  countedCount Float?  @map("counted_count")
+  unitCost     Float   @map("unit_cost")
+  session      ShopStockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, itemKey])
+  @@map("shop_stock_count_lines")
+}

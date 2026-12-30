@@ -274,6 +274,7 @@ const HREF_SHORTCUT_OVERRIDES: Record<string, HomeShortcutId> = {
   '/roster/staff-report': 'report-staff-roster',
   '/reports/fuel-comparison': 'report-fuel-comparison',
   '/reports/wet-stock': 'report-wet-stock',
+  '/reports/shop-stock': 'report-shop-stock',
   '/vendor-payments/monthly-report': 'report-vendor-invoices',
   '/reports/coming-soon/weekly': 'report-weekly',
   '/reports/coming-soon/supervisor': 'report-supervisor',

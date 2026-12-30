@@ -174,6 +174,9 @@ const ICONS: Record<HomeShortcutId, { d: string | string[]; viewBox?: string }> 
   'report-wet-stock': {
     d: 'M4 19h16M6 19V9l6-4 6 4v10M9 19v-4h6v4'
   },
+  'report-shop-stock': {
+    d: 'M4 7h16v12H4V7zm0 0l2-3h12l2 3M8 11h8M8 15h5'
+  },
   'report-vendor-invoices': {
     d: 'M9 14l6-6m-5.5 3a2.5 2.5 0 100-5 2.5 2.5 0 000 5zm11 11V7l-8-4-8 4v18l8 4 8-4z'
   },

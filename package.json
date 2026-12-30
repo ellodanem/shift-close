@@ -53,6 +53,7 @@
     "test:tank-check": "tsx --test scripts/test-tank-check.ts",
     "test:fuel-ledger": "tsx --test scripts/test-fuel-ledger.ts",
     "test:wet-stock": "tsx --test scripts/test-wet-stock.ts",
+    "test:shop-stock": "tsx --test scripts/test-shop-stock.ts",
     "test:over-short-report": "tsx --test scripts/test-over-short-report.ts"
   },
   "dependencies": {
