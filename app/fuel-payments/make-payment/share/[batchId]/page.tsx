@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import html2canvas from 'html2canvas'
 import { formatInvoiceDate } from '@/lib/invoiceHelpers'
+import { canWritePngToClipboard, copyPngAndOpenWhatsAppWeb } from '@/lib/whatsapp-web-share'
 
 interface PaidBatchInvoice {
   invoiceNumber: string
@@ -116,37 +117,59 @@ export default function SharePaidPaymentPage() {
     }
   }
 
-  const handleWhatsApp = async () => {
-    try {
-      if (!batch) return
+  const generatePngBlob = async (): Promise<Blob> => {
+    const dataUrl = await generateImage()
+    const blob = await (await fetch(dataUrl)).blob()
+    return blob.type === 'image/png' ? blob : new Blob([blob], { type: 'image/png' })
+  }
 
-      const dataUrl = await generateImage()
-      const blob = await (await fetch(dataUrl)).blob()
-      const file = new File([blob], 'fuel-payment.png', { type: 'image/png' })
+  const handleWhatsApp = () => {
+    if (!batch) return
 
-      if (isMobileDevice() && navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: 'Fuel Payment'
-        })
-        return
-      }
-
-      if (navigator.clipboard && 'write' in navigator.clipboard && window.ClipboardItem) {
+    if (isMobileDevice() && navigator.share) {
+      void (async () => {
         try {
-          const clipboardItem = new ClipboardItem({ 'image/png': blob })
-          await navigator.clipboard.write([clipboardItem])
-          window.open('https://web.whatsapp.com/send', '_blank')
-          alert('Image copied to clipboard. Paste into WhatsApp Web (Ctrl+V).')
-          return
-        } catch (clipboardError) {
-          console.error('Error copying PNG for WhatsApp Web:', clipboardError)
+          const blob = await generatePngBlob()
+          const file = new File([blob], 'fuel-payment.png', { type: 'image/png' })
+          if (navigator.canShare?.({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: 'Fuel Payment'
+            })
+            return
+          }
+          alert(
+            'Your browser cannot share images directly to WhatsApp. Please download or copy the PNG manually.'
+          )
+        } catch (error) {
+          console.error('Error sharing via WhatsApp:', error)
+          alert('Failed to open WhatsApp Web')
         }
-      }
+      })()
+      return
+    }
 
+    if (!canWritePngToClipboard()) {
       alert(
         'Your browser cannot share images directly to WhatsApp. Please download or copy the PNG manually.'
       )
+      return
+    }
+
+    try {
+      const { opened, copied } = copyPngAndOpenWhatsAppWeb(generatePngBlob())
+      void copied
+        .then(() => {
+          alert(
+            opened
+              ? 'Image copied to clipboard. Paste into WhatsApp Web (Ctrl+V).'
+              : 'Image copied. Allow pop-ups for this site, then open WhatsApp Web and paste with Ctrl+V.'
+          )
+        })
+        .catch((clipboardError) => {
+          console.error('Error copying PNG for WhatsApp Web:', clipboardError)
+          alert('Failed to open WhatsApp Web')
+        })
     } catch (error) {
       console.error('Error sharing via WhatsApp:', error)
       alert('Failed to open WhatsApp Web')

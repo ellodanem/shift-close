@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import html2canvas from 'html2canvas'
 import { useAuth } from '@/app/components/AuthContext'
+import { canWritePngToClipboard, copyPngAndOpenWhatsAppWeb } from '@/lib/whatsapp-web-share'
 import { IconCallOut, useDropdownFixedPosition } from '@/app/components/IconDropdown'
 import RosterPayPeriodHoursBadge from '@/app/roster/RosterPayPeriodHoursBadge'
 import RosterShiftAssignControl from '@/app/roster/RosterShiftAssignControl'
@@ -1295,57 +1296,72 @@ export default function RosterPage() {
     return canvas.toDataURL('image/png')
   }
 
-  const handleWhatsAppShare = async () => {
+  const generateRosterPngBlob = async (): Promise<Blob> => {
+    const dataUrl = await generateRosterImage()
+    const blob = await (await fetch(dataUrl)).blob()
+    return blob.type === 'image/png' ? blob : new Blob([blob], { type: 'image/png' })
+  }
+
+  const handleWhatsAppShare = () => {
     if (entries.length === 0) {
       alert('There are no shifts saved for this week yet.')
       return
     }
-    try {
-      setSharing(true)
-      const dataUrl = await generateRosterImage()
-      const blob = await (await fetch(dataUrl)).blob()
-      const file = new File([blob], 'roster.png', { type: 'image/png' })
 
-      // Mobile: use Web Share API to send the image directly to WhatsApp
-      if (
-        isMobileDevice() &&
-        navigator.share &&
-        navigator.canShare &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: 'Roster'
-        })
-        return
-      }
-
-      // Desktop: copy PNG to clipboard then open WhatsApp Web
-      if (
-        navigator.clipboard &&
-        'write' in navigator.clipboard &&
-        (window as any).ClipboardItem
-      ) {
+    if (isMobileDevice() && navigator.share) {
+      void (async () => {
         try {
-          const clipboardItem = new (window as any).ClipboardItem({
-            'image/png': blob
-          })
-          await (navigator.clipboard as any).write([clipboardItem])
-          window.open('https://web.whatsapp.com/send', '_blank')
-          alert('Roster image copied. Paste into WhatsApp Web (Ctrl+V).')
-          return
-        } catch (clipboardError) {
-          console.error('Error copying roster PNG for WhatsApp Web:', clipboardError)
+          setSharing(true)
+          const blob = await generateRosterPngBlob()
+          const file = new File([blob], 'roster.png', { type: 'image/png' })
+          if (navigator.canShare?.({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: 'Roster'
+            })
+            return
+          }
+          alert(
+            'Your browser cannot share images directly to WhatsApp. Please download or copy the PNG manually.'
+          )
+        } catch (err) {
+          console.error('Error sharing roster image', err)
+          alert('Failed to generate roster image')
+        } finally {
+          setSharing(false)
         }
-      }
+      })()
+      return
+    }
 
+    if (!canWritePngToClipboard()) {
       alert(
         'Your browser cannot share images directly to WhatsApp. Please download or copy the PNG manually.'
       )
+      return
+    }
+
+    try {
+      setSharing(true)
+      const { opened, copied } = copyPngAndOpenWhatsAppWeb(generateRosterPngBlob())
+      void copied
+        .then(() => {
+          alert(
+            opened
+              ? 'Roster image copied. Paste into WhatsApp Web (Ctrl+V).'
+              : 'Roster image copied. Allow pop-ups for this site, then open WhatsApp Web and paste with Ctrl+V.'
+          )
+        })
+        .catch((clipboardError) => {
+          console.error('Error copying roster PNG for WhatsApp Web:', clipboardError)
+          alert('Failed to generate roster image')
+        })
+        .finally(() => {
+          setSharing(false)
+        })
     } catch (err) {
       console.error('Error sharing roster image', err)
       alert('Failed to generate roster image')
-    } finally {
       setSharing(false)
     }
   }

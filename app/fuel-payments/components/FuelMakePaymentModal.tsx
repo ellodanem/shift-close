@@ -5,6 +5,7 @@ import { businessTodayYmd } from '@/lib/datetime-policy'
 import { proposedPaymentBalances } from '@/lib/fuelBalance'
 import { formatAmount } from '@/lib/fuelPayments'
 import { formatInvoiceDate, getDueDateStatus } from '@/lib/invoiceHelpers'
+import { canWritePngToClipboard, copyPngAndOpenWhatsAppWeb } from '@/lib/whatsapp-web-share'
 import html2canvas from 'html2canvas'
 import {
   FuelQuickEditInvoiceModal,
@@ -345,6 +346,12 @@ export function FuelMakePaymentModal({
     return canvas.toDataURL('image/png')
   }
 
+  const generatePngBlob = async (): Promise<Blob> => {
+    const dataUrl = await generateImage()
+    const blob = await (await fetch(dataUrl)).blob()
+    return blob.type === 'image/png' ? blob : new Blob([blob], { type: 'image/png' })
+  }
+
   const handleCopyPNG = async () => {
     try {
       const dataUrl = await generateImage()
@@ -378,26 +385,44 @@ export function FuelMakePaymentModal({
     }
   }
 
-  const handleWhatsApp = async () => {
-    try {
-      const dataUrl = await generateImage()
-      const blob = await (await fetch(dataUrl)).blob()
-      const file = new File([blob], 'proposed-payment.png', { type: 'image/png' })
+  const handleWhatsApp = () => {
+    if (isMobileDevice() && navigator.share) {
+      void (async () => {
+        try {
+          const blob = await generatePngBlob()
+          const file = new File([blob], 'proposed-payment.png', { type: 'image/png' })
+          if (navigator.canShare?.({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Proposed Payment' })
+            return
+          }
+          alert('Your browser cannot share images directly to WhatsApp Web.')
+        } catch (error) {
+          console.error('Error sharing via WhatsApp:', error)
+          alert('Failed to share via WhatsApp Web')
+        }
+      })()
+      return
+    }
 
-      if (isMobileDevice() && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'Proposed Payment' })
-        return
-      }
-
-      if (navigator.clipboard && 'write' in navigator.clipboard && (window as any).ClipboardItem) {
-        const clipboardItem = new (window as any).ClipboardItem({ 'image/png': blob })
-        await (navigator.clipboard as any).write([clipboardItem])
-        window.open('https://web.whatsapp.com/send', '_blank')
-        alert('PNG copied. Paste in WhatsApp Web with Ctrl+V.')
-        return
-      }
-
+    if (!canWritePngToClipboard()) {
       alert('Your browser cannot share images directly to WhatsApp Web.')
+      return
+    }
+
+    try {
+      const { opened, copied } = copyPngAndOpenWhatsAppWeb(generatePngBlob())
+      void copied
+        .then(() => {
+          alert(
+            opened
+              ? 'PNG copied. Paste in WhatsApp Web with Ctrl+V.'
+              : 'PNG copied. Allow pop-ups for this site, then open WhatsApp Web and paste with Ctrl+V.'
+          )
+        })
+        .catch((error) => {
+          console.error('Error sharing via WhatsApp:', error)
+          alert('Failed to share via WhatsApp Web')
+        })
     } catch (error) {
       console.error('Error sharing via WhatsApp:', error)
       alert('Failed to share via WhatsApp Web')
