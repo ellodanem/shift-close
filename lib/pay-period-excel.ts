@@ -72,7 +72,7 @@ export function buildPayPeriodWorksheetAoA(data: PayPeriodExcelData): (string | 
     [data.entityName],
     ...buildPayPeriodNotesRows(data.notes ?? ''),
     [],
-    ['Staff', 'Trans Ttl', 'Basic', 'OT', 'Cycle', 'Vacation', 'Sick Days', 'Sick Leave', 'Shortage'],
+    ['Staff', 'Trans Ttl', 'Basic', 'OT', 'Vacation', 'Sick Days', 'Sick Leave', 'Shortage'],
     ...rows.map((r) => {
       const split = splitPayPeriodHours(r.transTtl, r.payCycle)
       return [
@@ -80,7 +80,6 @@ export function buildPayPeriodWorksheetAoA(data: PayPeriodExcelData): (string | 
         r.transTtl,
         split.basicHours,
         split.otHours,
-        payCycleLabel(r.payCycle),
         r.vacation,
         r.sickLeaveDays ?? 0,
         r.sickLeaveRanges ?? '',
@@ -92,7 +91,6 @@ export function buildPayPeriodWorksheetAoA(data: PayPeriodExcelData): (string | 
       totalTrans,
       totalBasic,
       totalOt,
-      '',
       '',
       rows.reduce((s, r) => s + (r.sickLeaveDays ?? 0), 0),
       '',

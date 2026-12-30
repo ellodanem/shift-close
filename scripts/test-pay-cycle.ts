@@ -86,9 +86,10 @@ describe('pay cycle hours split', () => {
     const sheet = buildPayPeriodWorksheetAoA(data)
     const header = sheet.find((row) => row[0] === 'Staff')
     assert.ok(header)
-    assert.deepEqual(header.slice(0, 5), ['Staff', 'Trans Ttl', 'Basic', 'OT', 'Cycle'])
+    assert.deepEqual(header, ['Staff', 'Trans Ttl', 'Basic', 'OT', 'Vacation', 'Sick Days', 'Sick Leave', 'Shortage'])
     const staffRow = sheet.find((row) => row[0] === 'Althea Frank')
     assert.deepEqual(staffRow?.slice(1, 4), [90, 86.67, 3.33])
+    assert.equal(staffRow?.includes('Semi-monthly'), false)
 
     const timeList = buildPayPeriodTimeListAoA(data)
     assert.deepEqual(timeList[4], ['STAFFNO', 'STAFFNAME', 'BSC', 'OTH', 'CYCLE'])
