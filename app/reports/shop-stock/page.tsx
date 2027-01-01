@@ -178,8 +178,8 @@ export default function ShopStockPage() {
   const filteredSnapshotLines = useMemo(() => {
     const q = itemQuery.trim().toLowerCase()
     const lines = openSnapshot?.lines ?? []
-    if (!q) return lines.slice(0, 80)
-    return lines.filter((line) => line.itemName.toLowerCase().includes(q) || line.scanCode.includes(q)).slice(0, 80)
+    if (!q) return lines
+    return lines.filter((line) => line.itemName.toLowerCase().includes(q) || line.scanCode.includes(q))
   }, [openSnapshot, itemQuery])
 
   const filteredCountLines = useMemo(() => {
@@ -475,6 +475,11 @@ export default function ShopStockPage() {
                   value={itemQuery}
                   onChange={(event) => setItemQuery(event.target.value)}
                 />
+                <p className="mt-2 text-sm text-gray-600">
+                  {itemQuery.trim()
+                    ? `${filteredSnapshotLines.length} of ${openSnapshot.lines.length} items`
+                    : `All ${openSnapshot.lines.length} items`}
+                </p>
                 <table className="mt-3 min-w-full text-sm">
                   <thead className="text-left text-xs uppercase tracking-wide text-gray-500">
                     <tr>
@@ -563,7 +568,7 @@ export default function ShopStockPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {compare.rows.slice(0, 80).map((row) => (
+                    {compare.rows.map((row) => (
                       <tr key={row.itemName + row.startCount} className="border-t border-gray-100">
                         <td className="py-2">{row.itemName}</td>
                         <td className="py-2 text-right">{formatShopCount(row.startCount)}</td>
