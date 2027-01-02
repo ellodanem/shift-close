@@ -52,6 +52,16 @@ export type OpenBill = {
   status: string
 }
 
+export type PaidBillInvoice = {
+  id: string
+  number: string
+  date: string
+  amount: number
+  /** Fuel invoice type such as Fuel or LPG. Vendor invoices leave this empty. */
+  type: string | null
+  account: string
+}
+
 export type PaidBill = {
   id: string
   kind: 'fuel' | 'vendor' | 'overhead'
@@ -60,6 +70,8 @@ export type PaidBill = {
   date: string
   name: string
   invoiceNumbers: string[]
+  /** Individual invoices paid in this batch, with each invoice amount. */
+  invoices: PaidBillInvoice[]
   ref: string
   amount: number
   account: string

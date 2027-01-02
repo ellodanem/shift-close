@@ -50,6 +50,11 @@ function ymdInRange(ymd: string, start: string, end: string): boolean {
   return ymd >= start && ymd <= end
 }
 
+/** Payment dates are stored as a calendar day (UTC midnight or UTC noon), not a local instant. */
+function paymentCalendarYmd(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}
+
 function endOfYmd(ymd: string): Date {
   return new Date(`${ymd}T23:59:59.999Z`)
 }
@@ -347,30 +352,46 @@ export async function buildAccountingBooks(month: string, includeHeldInvoices = 
 
   const paidBills = [
     ...fuelPaid
-      .filter((batch) => ymdInRange(toYmdInBusinessTz(batch.paymentDate), start, end))
+      .filter((batch) => ymdInRange(paymentCalendarYmd(batch.paymentDate), start, end))
       .map((batch) => ({
         id: batch.id,
         kind: 'fuel' as const,
-        date: toYmdInBusinessTz(batch.paymentDate),
+        date: paymentCalendarYmd(batch.paymentDate),
         name: batch.invoices[0]?.type || 'Fuel',
         invoiceNumbers: batch.invoices.map((invoice) => invoice.invoiceNumber),
+        invoices: batch.invoices.map((invoice) => ({
+          id: invoice.id,
+          number: invoice.invoiceNumber,
+          date: toYmdInBusinessTz(invoice.invoiceDate),
+          amount: roundMoney(invoice.amount),
+          type: invoice.type || 'Fuel',
+          account: fuelAccount(invoice.type || 'Fuel')
+        })),
         ref: batch.bankRef,
         amount: roundMoney(batch.totalAmount),
         account: fuelAccount(batch.invoices[0]?.type || 'Fuel')
       })),
     ...vendorPaid
-      .filter((batch) => ymdInRange(toYmdInBusinessTz(batch.paymentDate), start, end))
+      .filter((batch) => ymdInRange(paymentCalendarYmd(batch.paymentDate), start, end))
       .map((batch) => ({
         id: batch.id,
         kind: batch.invoices.length > 0 && batch.invoices.every((invoice) =>
           isOverheadCashbookCategory(invoice.vendorInvoice?.category ?? { name: 'Rec. Gen' })
         ) ? 'overhead' as const : 'vendor' as const,
         vendorId: batch.vendorId,
-        date: toYmdInBusinessTz(batch.paymentDate),
+        date: paymentCalendarYmd(batch.paymentDate),
         name: batch.vendor.name,
         invoiceNumbers: batch.invoices
-          .map((invoice) => invoice.vendorInvoice?.invoiceNumber)
+          .map((invoice) => invoice.invoiceNumber || invoice.vendorInvoice?.invoiceNumber)
           .filter((number): number is string => Boolean(number)),
+        invoices: batch.invoices.map((invoice) => ({
+          id: invoice.id,
+          number: invoice.invoiceNumber || invoice.vendorInvoice?.invoiceNumber || '',
+          date: toYmdInBusinessTz(invoice.invoiceDate),
+          amount: roundMoney(invoice.amount + (invoice.vat ?? 0)),
+          type: null,
+          account: cashbookAccountLabel(invoice.vendorInvoice?.category ?? null)
+        })),
         ref: batch.bankRef,
         amount: roundMoney(batch.totalAmount),
         account: paidVendorAccount(batch.invoices)
